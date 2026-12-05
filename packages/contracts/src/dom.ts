@@ -1,0 +1,18 @@
+export const DSH_DOM = {
+  ROOT_SLOT: '[data-slot="root"]',
+  CONVERSATION_HEADER: '[data-slot="conversation.header"]',
+  CONVERSATION_SESSION_HEADER: '[data-slot="conversation.session.header"]',
+  CHAT_FLOW: '[data-chat-flow], [data-slot="conversation.chat.flow"]',
+  CHAT_NODE: '[data-slot="conversation.chat.node"]',
+  FLOW_BLOCK: '[data-chat-flow-key]',
+  STREAMING: '[data-streaming]',
+  THINK_ROW: '[data-variant="think"]',
+  RUNNING_ROW: '[data-state="running"]',
+  COMPOSER: '[data-slot="conversation.composer"]',
+  COMPOSER_BAR: '[data-slot="conversation.composer.bar"]',
+  INPUT_LEFT: '[data-slot="conversation.input.left"]',
+  INPUT_RIGHT: '[data-slot="conversation.input.right"]',
+  INPUT_MODEL: '[data-slot="conversation.input.model"]',
+  SIDEBAR: '[data-slot="sidebar"], aside, nav[aria-label]',
+  CODE_BLOCK: 'pre',
+} as const

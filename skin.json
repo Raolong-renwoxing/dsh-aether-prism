@@ -1,0 +1,11 @@
+{
+  "id": "aether-prism",
+  "name": "DSH Aether Prism",
+  "tagline": "活体光学仪器 · 多流派流体光学 UI 插件（Prism / Studio / Terminal）",
+  "accent": "#38bdf8",
+  "bodyAttr": "data-dsh-aether-prism",
+  "package": "dsh-aether-prism",
+  "wiring": {
+    "id": "ui-aether-prism"
+  }
+}
