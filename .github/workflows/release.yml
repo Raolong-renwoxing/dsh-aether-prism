@@ -1,0 +1,59 @@
+name: Release DSH Plugin
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build
+
+      - name: Pack plugin tarball
+        id: pack
+        run: |
+          TGZ=$(npm pack --silent | tail -n 1)
+          sha256sum "$TGZ" > SHA256SUMS.txt
+          echo "tgz=$TGZ" >> "$GITHUB_OUTPUT"
+
+      - name: Update pre-built dist branch
+        run: |
+          TMP=$(mktemp -d)
+          tar -xzf "${{ steps.pack.outputs.tgz }}" -C "$TMP"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan dist-tmp
+          git rm -rf . > /dev/null 2>&1 || true
+          cp -r "$TMP/package/." .
+          git add -A
+          git commit -m "chore(release): build ${{ github.ref_name }}"
+          git push -f origin HEAD:refs/heads/dist
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.pack.outputs.tgz }}
+            SHA256SUMS.txt

@@ -56,22 +56,40 @@
 
 ## Quick Start
 
-> **Requirements**: Node.js >= 22, pnpm, and DeepSeek Harness Desktop (`>= 0.2.2-rc.3`).
+> **Requirements**: DeepSeek Harness Desktop / Web (`>= 0.2.2-rc.3`). The release bundle has **zero external runtime dependencies** — just install and restart (or reload) DSH.
+
+### Option 1: Install Directly via DSH Create Mode or Plugin Page (Recommended)
+
+No git clone or manual build needed. Paste either specifier directly into **DSH Create Mode** (e.g., *"Install this plugin for me"*) or the DSH Plugin page:
+
+- **Pre-built GitHub `dist` branch (recommended)**:
+  ```text
+  Raolong-renwoxing/dsh-aether-prism#dist
+  ```
+- **GitHub Release `.tgz` tarball (pinned version)**:
+  ```text
+  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+  ```
+
+### Option 2: DSH CLI One-Liner
 
 ```bash
-# 1. Clone and install dependencies
+# For DSH Desktop (replace "desktop" with "web" if using DSH Web)
+dsh plugin --profile desktop add Raolong-renwoxing/dsh-aether-prism#dist
+
+# Or install directly from the Release .tgz URL / local file
+dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+```
+
+### Option 3: Local Source Build (For Contributors)
+
+```bash
 git clone https://github.com/Raolong-renwoxing/dsh-aether-prism.git
 cd dsh-aether-prism
 pnpm install
-
-# 2. Build the plugin
 pnpm run build
-
-# 3. Link into your local DSH Desktop profile (automatically backs up package.json)
-pnpm run link:desktop
+pnpm run link:desktop   # Auto-backs up profile package.json; run pnpm run unlink:desktop to undo
 ```
-
-Restart (or refresh) **DSH Desktop** and you're ready to go!
 
 ### Try It in Your Browser First
 Want to explore all themes and controls without touching your DSH profile? Launch the built-in preview page:
@@ -81,10 +99,8 @@ pnpm run preview
 ```
 
 ### Clean Uninstall
-To completely unlink the plugin and restore DSH Desktop's native look:
-```bash
-pnpm run unlink:desktop
-```
+- Installed via DSH Create Mode / CLI: remove `dsh-aether-prism` in the Plugins page or run `dsh plugin --profile desktop remove dsh-aether-prism`, then restart DSH.
+- Linked from local source: run `pnpm run unlink:desktop`.
 
 ---
 

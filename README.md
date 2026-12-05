@@ -56,35 +56,51 @@
 
 ## 快速安装与启用
 
-> **前提条件**：已安装 Node.js >= 22、pnpm，以及 DeepSeek Harness Desktop (`>= 0.2.2-rc.3`)。
+> **前提条件**：DeepSeek Harness Desktop / Web (`>= 0.2.2-rc.3`)。本插件预编译产物**零第三方运行时依赖**，安装后重启（或刷新）DSH 即可生效。
+
+### 方式一：在 DSH「创造模式」或插件页直接安装（推荐）
+
+无需克隆源码、无需手动构建，直接把以下任一地址粘贴到 **DSH 创造模式**（例如对它说「帮我安装这个插件」）或官方插件页：
+
+- **GitHub 预编译发布分支（推荐，随时跟进最新版）**：
+  ```text
+  Raolong-renwoxing/dsh-aether-prism#dist
+  ```
+- **GitHub Release 离线安装包（`.tgz` 固定版本）**：
+  ```text
+  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+  ```
+
+### 方式二：DSH 终端命令一键安装
 
 ```bash
-# 1. 克隆仓库并安装依赖
+# 安装到 Desktop 版（如使用 Web 版，将 desktop 改为 web）
+dsh plugin --profile desktop add Raolong-renwoxing/dsh-aether-prism#dist
+
+# 或直接安装 Release .tgz 压缩包（支持 URL 或本地下载后的文件路径）
+dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+```
+
+### 方式三：从源码本地开发挂载
+
+```bash
 git clone https://github.com/Raolong-renwoxing/dsh-aether-prism.git
 cd dsh-aether-prism
 pnpm install
-
-# 2. 构建插件
 pnpm run build
-
-# 3. 一键挂载到本机 DSH Desktop（会自动备份原有配置文件）
-pnpm run link:desktop
+pnpm run link:desktop   # 自动备份原有配置，如需卸载运行 pnpm run unlink:desktop
 ```
 
-完成后重启（或刷新）**DSH Desktop** 即可生效！
-
-### 想要先体验效果？
-无需挂载到 DSH，直接运行内置预览页即可在浏览器里试玩全部外观与交互：
+### 想要先在浏览器里体验？
+无需安装到 DSH，运行内置预览页即可试玩全部外观与交互：
 ```bash
 pnpm run preview
 # 打开浏览器访问 http://127.0.0.1:4173
 ```
 
-### 无损卸载与还原
-如果不再需要插件，运行以下命令即可彻底移除挂载并恢复 DSH 原生界面：
-```bash
-pnpm run unlink:desktop
-```
+### 卸载还原
+- 通过 DSH 插件/创造模式安装的：在插件管理页移除 `dsh-aether-prism`，或运行 `dsh plugin --profile desktop remove dsh-aether-prism` 后重启即可完全恢复原版界面。
+- 通过源码 `link:desktop` 挂载的：运行 `pnpm run unlink:desktop`。
 
 ---
 

@@ -1,7 +1,16 @@
 {
   "name": "dsh-aether-prism",
   "version": "0.1.0",
-  "description": "Living Optical Instrument UI plugin for DeepSeek Harness Desktop — Meta-Skin engine (Prism / Studio / Terminal), Borosilicate Fluid Optics (Horizontal Magnetic Liquid Effort Jar + Deep-Sea Ionized Context Tube), Composer Chasing Halo, 2D Periodic Model Picker, Radial Astrolabe Compass, Workbench Enhancer & Interactive Pixel Pet Trio.",
+  "description": "Native visual & interactive UI plugin for DeepSeek Harness Desktop — Meta-Skin themes (Prism / Studio / Terminal), liquid reasoning effort jar, live ionized context tube, instant model picker, composer halo, workbench helpers, local wallpapers & interactive pixel pets.",
+  "author": "Raolong-renwoxing",
+  "homepage": "https://github.com/Raolong-renwoxing/dsh-aether-prism",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Raolong-renwoxing/dsh-aether-prism.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Raolong-renwoxing/dsh-aether-prism/issues"
+  },
   "type": "module",
   "main": "lib/host/index.js",
   "icon": "assets/icon.svg",
@@ -13,11 +22,12 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib",
+    "lib/**/*.js",
     "assets/icon.svg",
     "cordis.patch.yml",
     "skin.json",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
   "dsh": {
@@ -60,7 +70,8 @@
     "test": "vitest run",
     "link:desktop": "node scripts/link-desktop.mjs",
     "unlink:desktop": "node scripts/link-desktop.mjs --unlink",
-    "preview": "node scripts/preview-server.mjs"
+    "preview": "node scripts/preview-server.mjs",
+    "pack:release": "node scripts/build.mjs && npm pack"
   },
   "engines": {
     "node": ">=22.0.0"
