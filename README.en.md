@@ -68,7 +68,7 @@ No git clone or manual build needed. Paste either specifier directly into **DSH 
   ```
 - **GitHub Release `.tgz` tarball (pinned version)**:
   ```text
-  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.1/dsh-aether-prism-0.1.1.tgz
   ```
 
 ### Option 2: DSH CLI One-Liner
@@ -78,7 +78,7 @@ No git clone or manual build needed. Paste either specifier directly into **DSH 
 dsh plugin --profile desktop add Raolong-renwoxing/dsh-aether-prism#dist
 
 # Or install directly from the Release .tgz URL / local file
-dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.1/dsh-aether-prism-0.1.1.tgz
 ```
 
 ### Option 3: Local Source Build (For Contributors)

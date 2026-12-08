@@ -68,7 +68,7 @@
   ```
 - **GitHub Release 离线安装包（`.tgz` 固定版本）**：
   ```text
-  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+  https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.1/dsh-aether-prism-0.1.1.tgz
   ```
 
 ### 方式二：DSH 终端命令一键安装
@@ -78,7 +78,7 @@
 dsh plugin --profile desktop add Raolong-renwoxing/dsh-aether-prism#dist
 
 # 或直接安装 Release .tgz 压缩包（支持 URL 或本地下载后的文件路径）
-dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.0/dsh-aether-prism-0.1.0.tgz
+dsh plugin --profile desktop add https://github.com/Raolong-renwoxing/dsh-aether-prism/releases/download/v0.1.1/dsh-aether-prism-0.1.1.tgz
 ```
 
 ### 方式三：从源码本地开发挂载
