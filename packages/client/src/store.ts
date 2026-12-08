@@ -7,6 +7,7 @@ import { buildMasterStylesheet } from '@skins/stylesheet'
 import { resolvePalette } from '@skins/tokens'
 import { routeUrl } from './dom'
 import { createDshModelBridge } from './model-bridge'
+import { detectGraphicsProfile, resolveEffectivePerf, type GraphicsProfile } from './perf-probe'
 
 const LOCAL_CACHE_KEY = 'dsh-aether-prism:prefs:v1'
 export type StoreListener = (prefs: AetherPrismPrefs) => void
@@ -17,7 +18,7 @@ export interface AetherClientStore {
   getModels(): DiscoveredModel[]; getActiveModel(): DiscoveredModel | null; getActiveSessionId(): string | null
   syncActiveSession(): boolean
   setActiveModel(modelId: string, syncToHost?: boolean): void; setActiveReasoningEffort(effort: string): void
-  isLightPalette(): boolean; getTelemetry(): TelemetrySnapshot | null
+  isLightPalette(): boolean; isLowPower(): boolean; getGraphicsProfile(): GraphicsProfile; getTelemetry(): TelemetrySnapshot | null
   refreshRemote(): Promise<void>; clearHostCache(): Promise<{ freedMb: number }>
   loadPartitions(): Promise<PartitionStore>; savePartitions(store: PartitionStore): Promise<PartitionStore>
   dispose(): void
@@ -39,6 +40,7 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
   let saveTimer: ReturnType<typeof setTimeout> | null = null, styleEl: HTMLStyleElement | null = null
   let themeService: DshThemeServiceLike | null = null, disposeThemeTokens: (() => void) | null = null, lastThemeSig = ''
   const appliedInlineVars = new Set<string>(), listeners = new Set<StoreListener>()
+  let graphicsProfile: GraphicsProfile = detectGraphicsProfile()
   const origDarkAttr = typeof document !== 'undefined' && document.body ? document.body.getAttribute('data-ds-dark-theme') : null
   try { themeService = (ctx?.get?.('theme') ?? ctx?.theme ?? null) as DshThemeServiceLike | null } catch { /* optional */ }
 
@@ -58,6 +60,8 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
     root.setAttribute(ATTRS.ROOT, '1'); root.setAttribute(ATTRS.SKIN, prefs.skin)
     root.setAttribute(ATTRS.PALETTE, resolvedPal); root.setAttribute(ATTRS.ACCENT, effectiveAccent)
     root.setAttribute(ATTRS.ZEN, prefs.zenMode ? '1' : '0')
+    root.setAttribute(ATTRS.PERF, resolveEffectivePerf(prefs.perfMode, graphicsProfile))
+    syncPausedAttr()
 
     const sig = `${prefs.skin}:${resolvedPal}:${effectiveAccent}`
     if (!forceTheme && sig === lastThemeSig) return
@@ -100,10 +104,27 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
     if (persist) persistPrefs()
   }
 
+  function syncPausedAttr() {
+    if (typeof document === 'undefined' || disposed) return
+    const lite = resolveEffectivePerf(prefs.perfMode, graphicsProfile) === 'lite'
+    const paused = document.hidden || (lite && typeof document.hasFocus === 'function' && !document.hasFocus())
+    if (paused) document.documentElement.setAttribute(ATTRS.PAUSED, '1')
+    else document.documentElement.removeAttribute(ATTRS.PAUSED)
+  }
+
   applyRootAttributes(true)
   const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: light)') : null
   const onSystemThemeChange = () => { if (prefs.palette === 'auto') applyRootAttributes(true) }
   mq?.addEventListener?.('change', onSystemThemeChange)
+
+  const rmMq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+  const onReducedMotionChange = () => {
+    graphicsProfile = detectGraphicsProfile()
+    if (prefs.perfMode === 'auto') notify()
+  }
+  rmMq?.addEventListener?.('change', onReducedMotionChange)
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', syncPausedAttr)
+  if (typeof window !== 'undefined') { window.addEventListener('blur', syncPausedAttr); window.addEventListener('focus', syncPausedAttr) }
 
   const modelBridge = createDshModelBridge(ctx)
   let lastSessionId: string | null = null
@@ -177,6 +198,8 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
     getActiveSessionId: () => modelBridge.getActiveSessionId(),
     syncActiveSession: () => modelBridge.refreshActiveSession(),
     isLightPalette: () => !isResolvedPaletteDark(prefs),
+    isLowPower: () => resolveEffectivePerf(prefs.perfMode, graphicsProfile) === 'lite',
+    getGraphicsProfile: () => graphicsProfile,
     setActiveModel(modelId, syncToHost = true) {
       const found = models.find((m) => m.id === modelId); if (!found) return
       activeModelId = found.id; syncRouterEffort(found.isRouter, true)
@@ -217,7 +240,9 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
     dispose() {
       disposed = true; if (saveTimer) clearTimeout(saveTimer)
       sse?.close(); sse = null
-      unsubBridge(); modelBridge.dispose(); mq?.removeEventListener?.('change', onSystemThemeChange); listeners.clear()
+      unsubBridge(); modelBridge.dispose(); mq?.removeEventListener?.('change', onSystemThemeChange); rmMq?.removeEventListener?.('change', onReducedMotionChange); listeners.clear()
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', syncPausedAttr)
+      if (typeof window !== 'undefined') { window.removeEventListener('blur', syncPausedAttr); window.removeEventListener('focus', syncPausedAttr) }
       if (disposeThemeTokens) { try { disposeThemeTokens() } catch { /* ignore */ }; disposeThemeTokens = null }
       if (typeof document !== 'undefined') {
         if (document.body) {
@@ -226,7 +251,7 @@ export function createClientStore(ctx?: DshClientStoreContext): AetherClientStor
           else document.body.removeAttribute('data-ds-dark-theme')
         }
         styleEl?.remove()
-        for (const a of [ATTRS.ROOT, ATTRS.SKIN, ATTRS.PALETTE, ATTRS.ACCENT, ATTRS.ZEN]) document.documentElement.removeAttribute(a)
+        for (const a of [ATTRS.ROOT, ATTRS.SKIN, ATTRS.PALETTE, ATTRS.ACCENT, ATTRS.ZEN, ATTRS.PERF, ATTRS.PAUSED]) document.documentElement.removeAttribute(a)
       }
     },
   }

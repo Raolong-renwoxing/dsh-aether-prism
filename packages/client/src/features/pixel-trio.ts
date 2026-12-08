@@ -1,6 +1,7 @@
+import { DSH_DOM } from '@contracts/dom'
 import type { GlassAudioSynth } from '@engine/audio'
 import type { ObservationBus } from '@engine/bus'
-import { findComposerAnchors } from '../composer-anchor'
+import { findComposerAnchors, isElementVisible } from '../composer-anchor'
 import type { AetherClientStore } from '../store'
 
 export interface PixelTrioHandle { cheer(): void; setOverclock(on: boolean): void; dispose(): void }
@@ -16,6 +17,7 @@ const AGY_SVG = spriteSvg(52, 48, 13, 12, [[4,0,5,1,'#67e8f9'],[3,1,1,1,'#a78bfa
 
 export function mountPixelTrio(store: AetherClientStore, audio: GlassAudioSynth, bus: ObservationBus): PixelTrioHandle {
   let stage: HTMLDivElement | null = null, lastAnchor: HTMLElement | null = null, overclock = false, stacked = false
+  let navTimer: ReturnType<typeof setTimeout> | null = null
   const idx: Record<PetId, number> = { deepy: 0, clawd: 0, agy: 0 }
   const bubbleTimers: Partial<Record<PetId, ReturnType<typeof setTimeout>>> = {}
   const activeTimers = new Set<ReturnType<typeof setTimeout>>()
@@ -46,13 +48,28 @@ export function mountPixelTrio(store: AetherClientStore, audio: GlassAudioSynth,
 
   function anchorStage() {
     if (!stage) return
-    if (lastAnchor?.isConnected && stage.parentElement === lastAnchor.parentElement && stage.nextElementSibling === lastAnchor) return
+    if (
+      lastAnchor &&
+      isElementVisible(lastAnchor) &&
+      stage.parentElement === lastAnchor.parentElement &&
+      stage.nextElementSibling === lastAnchor
+    ) {
+      stage.style.display = ''
+      return
+    }
     const anchors = findComposerAnchors()
     if (anchors?.stackAnchor.parentElement) {
-      lastAnchor = anchors.stackAnchor; stage.classList.remove('ap-pet-floating'); stage.classList.add('ap-pet-inflow')
+      lastAnchor = anchors.stackAnchor
+      stage.classList.remove('ap-pet-floating')
+      stage.classList.add('ap-pet-inflow')
+      stage.style.display = ''
       lastAnchor.insertAdjacentElement('beforebegin', stage)
-    } else if (stage.parentElement !== document.body) {
-      lastAnchor = null; stage.classList.remove('ap-pet-inflow'); stage.classList.add('ap-pet-floating'); document.body.appendChild(stage)
+    } else {
+      lastAnchor = null
+      stage.style.display = 'none'
+      stage.classList.remove('ap-pet-floating', 'ap-pet-inflow')
+      for (const b of stage.querySelectorAll('.ap-pet-bubble.ap-show')) b.classList.remove('ap-show')
+      if (stage.isConnected) stage.remove()
     }
   }
 
@@ -78,7 +95,7 @@ export function mountPixelTrio(store: AetherClientStore, audio: GlassAudioSynth,
   function buildStage() {
     if (stage) return anchorStage()
     stage = document.createElement('div')
-    stage.id = 'ap-pixel-trio-stage'; stage.className = 'ap-pet-stage ap-pet-floating'
+    stage.id = 'ap-pixel-trio-stage'; stage.className = 'ap-pet-stage ap-pet-inflow'; stage.style.display = 'none'
     stage.innerHTML = `<div class="ap-pet-actions"><button id="ap-btn-iq" class="ap-btn" type="button" title="触发三宠借点智力名场面">🧠 借智力</button><button id="ap-btn-stack" class="ap-btn" type="button" title="三宠叠叠乐">🥞 叠叠乐</button></div><button id="ap-p-deepy" class="ap-pet-unit ap-pet-deepy ${overclock ? 'ap-pet-overclock' : ''}" type="button" title="Deepy · DeepSeek 像素蓝鲸"><span id="ap-b-deepy" class="ap-pet-bubble"></span>${DEEPY_SVG}<span class="ap-pet-name">Deepy</span></button><button id="ap-p-clawd" class="ap-pet-unit ap-pet-clawd" type="button" title="Clawd · Claude 暖橙小宝"><span id="ap-b-clawd" class="ap-pet-bubble"></span>${CLAWD_SVG}<span class="ap-pet-name">Clawd</span></button><button id="ap-p-agy" class="ap-pet-unit ap-pet-agy" type="button" title="Agy · Antigravity 零重力星灵"><span id="ap-b-agy" class="ap-pet-bubble"></span>${AGY_SVG}<span class="ap-pet-name">Agy</span></button>`
 
     stage.addEventListener('click', (e) => {
@@ -98,23 +115,41 @@ export function mountPixelTrio(store: AetherClientStore, audio: GlassAudioSynth,
         else { bounce('deepy'); bounce('clawd'); bounce('agy', 'ap-spin'); say('deepy', '呼~ 解放背脊！', 2000) }
       }
     })
-    document.body.appendChild(stage); anchorStage()
+    anchorStage()
   }
 
   function destroyStage() {
+    if (navTimer) { clearTimeout(navTimer); navTimer = null }
     for (const id of activeTimers) clearTimeout(id); activeTimers.clear()
     for (const k of Object.keys(bubbleTimers) as PetId[]) { clearTimeout(bubbleTimers[k]); delete bubbleTimers[k] }
     stage?.remove(); stage = null; lastAnchor = null; stacked = false
   }
 
+  const scheduleAnchor = () => { if (stage) bus.scheduleWrite('ap:pet-anchor', anchorStage) }
+  const onSidebarClick = (e: MouseEvent) => {
+    if (!stage) return
+    const t = e.target as HTMLElement | null
+    if (!t?.closest(DSH_DOM.SIDEBAR)) return
+    scheduleAnchor()
+    if (navTimer) clearTimeout(navTimer)
+    navTimer = setTimeout(() => { navTimer = null; anchorStage() }, 120)
+  }
   const sync = () => { if (store.getPrefs().pixelPets) buildStage(); else destroyStage() }
-  const unsubBus = bus.onMutation(() => { if (stage) bus.scheduleWrite('ap:pet-anchor', anchorStage) })
+  const unsubBus = bus.onMutation(scheduleAnchor)
   const unsub = store.subscribe(sync)
+  document.addEventListener('click', onSidebarClick, true)
+  window.addEventListener('popstate', scheduleAnchor)
+  window.addEventListener('hashchange', scheduleAnchor)
   sync()
 
   return {
-    cheer() { if (!stage) return; bounce('deepy'); after(() => bounce('clawd'), 90); after(() => bounce('agy', 'ap-spin'), 170); say('deepy', '满血推演启动！💦', 2200) },
+    cheer() { if (!stage || !stage.isConnected) return; bounce('deepy'); after(() => bounce('clawd'), 90); after(() => bounce('agy', 'ap-spin'), 170); say('deepy', '满血推演启动！💦', 2200) },
     setOverclock(on) { overclock = on; stage?.querySelector('#ap-p-deepy')?.classList.toggle('ap-pet-overclock', on) },
-    dispose() { unsubBus(); unsub(); destroyStage() },
+    dispose() {
+      document.removeEventListener('click', onSidebarClick, true)
+      window.removeEventListener('popstate', scheduleAnchor)
+      window.removeEventListener('hashchange', scheduleAnchor)
+      unsubBus(); unsub(); destroyStage()
+    },
   }
 }

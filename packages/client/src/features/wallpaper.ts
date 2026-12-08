@@ -32,13 +32,18 @@ export function mountWallpaperLayer(store: AetherClientStore): WallpaperHandle {
       maskEl = document.createElement('div'); maskEl.className = 'ap-wallpaper-mask'
       root.append(mediaEl, maskEl); document.body.prepend(root)
     }
-    if (mediaEl) { mediaEl.style.opacity = String(p.wallpaperOpacity / 100); mediaEl.style.filter = p.wallpaperBlur > 0 ? `blur(${p.wallpaperBlur}px)` : '' }
+    const lowPower = store.isLowPower()
+    if (mediaEl) { mediaEl.style.opacity = String(p.wallpaperOpacity / 100); mediaEl.style.filter = !lowPower && p.wallpaperBlur > 0 ? `blur(${p.wallpaperBlur}px)` : '' }
+    if (videoEl) {
+      if (lowPower || document.hidden) videoEl.pause()
+      else void videoEl.play().catch(() => {})
+    }
     if (maskEl) maskEl.style.opacity = String(p.convOverlayOpacity / 100)
   }
 
-  const onVis = () => { if (videoEl) { if (document.hidden) videoEl.pause(); else void videoEl.play().catch(() => {}) } }
+  const onVis = () => { if (videoEl) { if (document.hidden || store.isLowPower()) videoEl.pause(); else void videoEl.play().catch(() => {}) } }
   const onBlur = () => { videoEl?.pause() }
-  const onFocus = () => { if (!document.hidden) void videoEl?.play().catch(() => {}) }
+  const onFocus = () => { if (!document.hidden && !store.isLowPower()) void videoEl?.play().catch(() => {}) }
   document.addEventListener('visibilitychange', onVis); window.addEventListener('blur', onBlur); window.addEventListener('focus', onFocus)
   const unsub = store.subscribe(sync); sync()
   return { dispose() { unsub(); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('blur', onBlur); window.removeEventListener('focus', onFocus); destroy() } }

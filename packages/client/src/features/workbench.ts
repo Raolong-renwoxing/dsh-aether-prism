@@ -1,7 +1,17 @@
 import { DSH_DOM } from '@contracts/dom'
 import type { ObservationBus } from '@engine/bus'
+import { findVisibleElement, isElementVisible } from '../composer-anchor'
 import { h } from '../dom'
 import type { AetherClientStore } from '../store'
+
+const CHAT_CODE_SELECTOR = [
+  `[data-conversation-content] ${DSH_DOM.CODE_BLOCK}`,
+  `[data-chat-flow] ${DSH_DOM.CODE_BLOCK}`,
+  `[data-slot="conversation.chat.flow"] ${DSH_DOM.CODE_BLOCK}`,
+  `${DSH_DOM.CHAT_NODE} ${DSH_DOM.CODE_BLOCK}`,
+  `[data-message-bubble] ${DSH_DOM.CODE_BLOCK}`,
+  `[data-ap-turn] ${DSH_DOM.CODE_BLOCK}`,
+].join(', ')
 
 export interface WorkbenchHandle { jumpRelative(delta: number): void; dispose(): void }
 
@@ -22,7 +32,7 @@ export function mountWorkbenchEnhancer(store: AetherClientStore, bus: Observatio
   function enhanceCodeBlocks() {
     const prefs = store.getPrefs()
     if (!prefs.codeStickyFold) return
-    for (const pre of document.querySelectorAll<HTMLElement>(DSH_DOM.CODE_BLOCK)) {
+    for (const pre of document.querySelectorAll<HTMLElement>(CHAT_CODE_SELECTOR)) {
       if (pre.dataset.apCodeEnhanced === '1' || pre.closest(DSH_DOM.STREAMING)) continue
       const code = pre.querySelector('code'); if (!code) continue
       const lines = countLines(code.textContent || '')
@@ -47,11 +57,18 @@ export function mountWorkbenchEnhancer(store: AetherClientStore, bus: Observatio
     }
   }
 
+  function hideRail() {
+    railEl.style.display = 'none'
+    tooltip.style.display = 'none'
+    lastTurnSig = ''
+    turnNodes = []
+  }
+
   function rebuildTurnRail() {
-    if (!store.getPrefs().turnRail || document.querySelector('[data-conversation-content]')) { railEl.style.display = 'none'; lastTurnSig = ''; return }
-    const found = Array.from(document.querySelectorAll<HTMLElement>('[data-message-bubble]'))
-    turnNodes = (found.length ? found : Array.from(document.querySelectorAll<HTMLElement>('[data-ap-turn]'))).slice(-24)
-    if (turnNodes.length < 2) { railEl.style.display = 'none'; lastTurnSig = ''; return }
+    if (!store.getPrefs().turnRail || findVisibleElement('[data-conversation-content]')) { hideRail(); return }
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[data-message-bubble]')).filter((n) => isElementVisible(n))
+    turnNodes = (found.length ? found : Array.from(document.querySelectorAll<HTMLElement>('[data-ap-turn]')).filter((n) => isElementVisible(n))).slice(-24)
+    if (turnNodes.length < 2) { hideRail(); return }
     activeIdx = Math.min(activeIdx, turnNodes.length - 1)
     const sig = `${turnNodes.map((n) => n.dataset.chatFlowKey || n.dataset.apTurn || n.dataset.apTurnTitle || '').join('|')}:${turnNodes.length}`
     railEl.style.display = 'flex'
@@ -76,13 +93,28 @@ export function mountWorkbenchEnhancer(store: AetherClientStore, bus: Observatio
     railEl.querySelectorAll('.ap-rail-dot').forEach((d, i) => d.classList.toggle('ap-active', i === activeIdx))
   }
 
+  let navTimer: ReturnType<typeof setTimeout> | null = null
   const scan = () => bus.scheduleWrite('ap:workbench', () => { enhanceCodeBlocks(); rebuildTurnRail() })
+  const onSidebarClick = (e: MouseEvent) => {
+    const t = e.target as HTMLElement | null
+    if (!t?.closest(DSH_DOM.SIDEBAR)) return
+    scan()
+    if (navTimer) clearTimeout(navTimer)
+    navTimer = setTimeout(() => { navTimer = null; scan() }, 120)
+  }
   const unsubBus = bus.onMutation(scan), unsubStore = store.subscribe(scan)
+  document.addEventListener('click', onSidebarClick, true)
+  window.addEventListener('popstate', scan)
+  window.addEventListener('hashchange', scan)
   scan()
 
   return {
     jumpRelative(delta) { jumpTo(activeIdx + delta) },
     dispose() {
+      if (navTimer) { clearTimeout(navTimer); navTimer = null }
+      document.removeEventListener('click', onSidebarClick, true)
+      window.removeEventListener('popstate', scan)
+      window.removeEventListener('hashchange', scan)
       unsubBus(); unsubStore(); for (const t of copyTimers) clearTimeout(t); copyTimers.clear()
       railEl.remove(); tooltip.remove()
       document.querySelectorAll('.ap-code-toolbar').forEach((n) => n.remove())

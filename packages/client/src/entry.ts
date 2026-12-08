@@ -22,7 +22,8 @@ export function apply(ctx?: DshClientContextLike): () => void {
   const bus = createObservationBus(document.body)
   const audio = createGlassAudioSynth(store.getPrefs().soundEnabled)
   const fluid = new FluidOpticsEngine()
-  fluid.autoSleep = store.getPrefs().autoSleep
+  fluid.lowPower = store.isLowPower()
+  fluid.autoSleep = store.isLowPower() || store.getPrefs().autoSleep
 
   // Strictly obtain layout service via ctx.get / ctx.inject (never read uninjected proxy properties)
   let layoutService: DshLayoutServiceLike | null = null

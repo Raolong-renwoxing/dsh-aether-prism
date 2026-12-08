@@ -21,7 +21,7 @@ export function mountStreamInk(store: AetherClientStore, bus: ObservationBus): S
   function tick() {
     rafId = 0
     if (disposed) return
-    if (!store.getPrefs().inkStreaming || !active.length) { active = []; clearHighlights(); return }
+    if (!store.getPrefs().inkStreaming || store.isLowPower() || !active.length) { active = []; clearHighlights(); return }
     const now = performance.now()
     for (const b of buckets) b.clear()
     let w = 0
@@ -40,7 +40,7 @@ export function mountStreamInk(store: AetherClientStore, bus: ObservationBus): S
   }
 
   function scan() {
-    if (disposed || !store.getPrefs().inkStreaming) return
+    if (disposed || !store.getPrefs().inkStreaming || store.isLowPower()) return
     const containers = document.querySelectorAll<HTMLElement>(DSH_DOM.STREAMING)
     if (!containers.length) return
     const now = performance.now()
@@ -62,12 +62,12 @@ export function mountStreamInk(store: AetherClientStore, bus: ObservationBus): S
   }
 
   const unsubBus = bus.onMutation((records) => {
-    if (!store.getPrefs().inkStreaming) return
+    if (!store.getPrefs().inkStreaming || store.isLowPower()) return
     for (const r of records) {
       const el = r.target instanceof Element ? r.target : r.target.parentElement
       if (r.attributeName === 'data-streaming' || el?.closest(DSH_DOM.STREAMING)) { bus.scheduleWrite('ap:stream-ink', scan); return }
     }
   })
-  const unsubStore = store.subscribe((p) => { if (!p.inkStreaming) { active = []; clearHighlights() } })
+  const unsubStore = store.subscribe((p) => { if (!p.inkStreaming || store.isLowPower()) { active = []; clearHighlights() } })
   return { dispose() { disposed = true; unsubBus(); unsubStore(); if (rafId) cancelAnimationFrame(rafId); active = []; clearHighlights() } }
 }

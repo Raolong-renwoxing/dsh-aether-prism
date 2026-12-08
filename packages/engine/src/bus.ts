@@ -16,7 +16,7 @@ export function createObservationBus(root: Node | null = typeof document !== 'un
   const mo = typeof MutationObserver !== 'undefined'
     ? new MutationObserver((recs) => { if (!disposed) for (const h of muts) try { h(recs) } catch (e) { console.error('[aether-prism] bus mutation:', e) } })
     : null
-  if (mo && root) mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-streaming', 'data-state', 'data-slot', 'data-chat-flow-key'] })
+  if (mo && root) mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-streaming', 'data-state', 'data-slot', 'data-chat-flow-key', 'hidden'] })
 
   const ro = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver((entries) => {

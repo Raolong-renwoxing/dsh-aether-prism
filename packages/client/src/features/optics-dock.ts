@@ -5,7 +5,7 @@ import type { GlassAudioSynth } from '@engine/audio'
 import type { ObservationBus } from '@engine/bus'
 import { fillToNearestTierIdx, sampleVialPalette, type FluidOpticsEngine } from '@engine/fluid-physics'
 import { matchBrandVisual } from '@skins/brand-icons'
-import { findComposerAnchors } from '../composer-anchor'
+import { findComposerAnchors, findVisibleElement, isElementVisible } from '../composer-anchor'
 import { h, positionOverRect } from '../dom'
 import type { AetherClientStore } from '../store'
 import { mountModelPicker, parseChannelLabel } from './model-picker'
@@ -95,25 +95,16 @@ export function parseLiveHostContext(strip: {
   return { ratio, usedTokens, contextWindow, cachePct, tps }
 }
 
-function isElVisible(el: HTMLElement | null): el is HTMLElement {
-  if (!el || !el.isConnected) return false
-  if (el.offsetParent !== null) return true
-  const r = el.getBoundingClientRect()
-  return r.width > 0 || r.height > 0
-}
-
 /** Locate the [data-composer-dock] belonging to the currently active visible conversation (safe under multi-tab keep-alive). */
 export function findActiveComposerDock(composer: HTMLElement | null): HTMLElement | null {
   if (typeof document === 'undefined') return null
   let cur: HTMLElement | null = composer
   for (let depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {
     const found = cur.querySelector<HTMLElement>('[data-composer-dock]')
-    if (found && isElVisible(found)) return found
+    if (found && isElementVisible(found)) return found
     if (cur.hasAttribute('data-conversation-content')) break
   }
-  const all = document.querySelectorAll<HTMLElement>('[data-composer-dock]')
-  for (const el of all) if (isElVisible(el)) return el
-  return all[all.length - 1] ?? null
+  return findVisibleElement('[data-composer-dock]')
 }
 
 /** True when the active conversation currently has zero rendered messages (empty chat flow or welcome screen). */
@@ -164,16 +155,16 @@ export function mountOpticsDock(opts: {
 
   const auroraEl = h('div', { class: 'ap-ambient-aurora', 'aria-hidden': 'true' })
   const cursorCausticEl = h('div', { class: 'ap-cursor-caustic', 'aria-hidden': 'true' })
-  const conduitCanvas = h('canvas', { class: 'ap-conduit-canvas', 'aria-hidden': 'true' })
+  const conduitCanvas = h('canvas', { class: 'ap-conduit-canvas', 'aria-hidden': 'true', style: 'display:none' })
   document.body.append(auroraEl, cursorCausticEl, conduitCanvas)
-  fluid.registerCanvas('conduit', document.documentElement, conduitCanvas, true)
+  fluid.registerCanvas('conduit', document.documentElement, conduitCanvas, false)
 
   const horizonBar = h('div', { class: 'ap-horizon-bar' })
   const horizonCanvas = h('canvas', { class: 'ap-fill-cv' })
   const horizonLabel = h('span', { class: 'ap-horizon-lbl' }, 'COGNITIVE HORIZON · RESONANCE')
   horizonBar.append(horizonCanvas, horizonLabel)
 
-  const dockWrap = h('div', { id: 'ap-optics-dock', class: 'ap-dock-bar ap-glass ap-dock-floating' })
+  const dockWrap = h('div', { id: 'ap-optics-dock', class: 'ap-dock-bar ap-dock-inline', style: 'display:none' })
   const dockLeft = h('div', { class: 'ap-row', style: 'flex-wrap:nowrap;flex-shrink:0' })
   const dockRight = h('div', { class: 'ap-row', style: 'flex-wrap:nowrap;flex-shrink:0' })
 
@@ -224,7 +215,7 @@ export function mountOpticsDock(opts: {
   popVial.innerHTML = POP_VIAL_HTML
   const popEffort = h('div', { class: 'ap-glass ap-popover ap-spring-in', style: 'width:min(620px,calc(100vw - 24px));padding:18px' })
   popEffort.innerHTML = POP_EFFORT_HTML
-  document.body.append(dockWrap, popVial, popEffort)
+  document.body.append(popVial, popEffort)
 
   const qv = <T extends HTMLElement>(s: string) => popVial.querySelector<T>(s)!
   const qe = <T extends HTMLElement>(s: string) => popEffort.querySelector<T>(s)!
@@ -253,23 +244,25 @@ export function mountOpticsDock(opts: {
     onClose: () => { if (openPop === 'periodic') openPop = 'none' },
   })
 
-  fluid.registerCanvas('miniJar', miniJar, miniJarCanvas, true)
+  fluid.registerCanvas('miniJar', miniJar, miniJarCanvas, false)
   fluid.registerCanvas('miniNeb', miniNeb, miniNebCanvas, false)
-  fluid.registerCanvas('miniVTube', miniVTubeWrap, miniVTubeCanvas, true)
+  fluid.registerCanvas('miniVTube', miniVTubeWrap, miniVTubeCanvas, false)
   fluid.registerCanvas('heroJar', heroJarEl, qe<HTMLCanvasElement>('#ap-hero-jar-cv'), false)
   fluid.registerCanvas('heroNeb', heroNebEl, qe<HTMLCanvasElement>('#ap-hero-neb-cv'), false)
   fluid.registerCanvas('heroVTube', heroVTubeEl, qv<HTMLCanvasElement>('#ap-hero-vtube-cv'), false)
-  fluid.registerCanvas('horizon', horizonBar, horizonCanvas, true)
+  fluid.registerCanvas('horizon', horizonBar, horizonCanvas, false)
 
   const unsubResizes = [document.documentElement, horizonBar, miniJar, miniNeb].map((el) => bus.onResize(el, () => fluid.syncAllCanvases()))
 
   let openPop: 'vial' | 'effort' | 'periodic' | 'none' = 'none'
+  let dockAnchored = false, horizonAnchored = false
   let boundComposer: HTMLElement | null = null, unsubComposerResize: (() => void) | null = null
   let replacedModelSlot: HTMLElement | null = null, boundToolbarRow: HTMLElement | null = null
   let boundTrailing: HTMLElement | null = null, boundStd: HTMLElement | null = null
   let haloFrameEl: HTMLElement | null = null, haloBloomEl: HTMLElement | null = null
+  let haloLiteEl: SVGSVGElement | null = null, haloLiteRects: SVGRectElement[] = [], lastHaloGeom = ''
   let symphonyTimer: ReturnType<typeof setTimeout> | null = null
-  let lastSendFireAt = 0, ptrRaf = 0, ptrX = 0, ptrY = 0
+  let lastSendFireAt = 0, ptrRaf = 0, ptrX = 0, ptrY = 0, pointerBound = false
   let dockObserver: MutationObserver | null = null, observedDockStrip: HTMLElement | null = null
   let scrapeRaf = 0, postSwitchTimer: ReturnType<typeof setTimeout> | null = null, postSwitchTimer2: ReturnType<typeof setTimeout> | null = null
   let lastSessionKey = '', lastModelId = '', lastModelCap = 0, hadLiveDomContext = false
@@ -294,12 +287,13 @@ export function mountOpticsDock(opts: {
 
   function syncCanvasVisibility() {
     const p = store.getPrefs()
-    fluid.setSlotVisible('miniJar', p.effortStyle === 'liquid')
-    fluid.setSlotVisible('miniNeb', p.effortStyle === 'nebula')
-    fluid.setSlotVisible('heroJar', openPop === 'effort' && p.effortStyle === 'liquid')
-    fluid.setSlotVisible('heroNeb', openPop === 'effort' && p.effortStyle === 'nebula')
-    fluid.setSlotVisible('heroVTube', openPop === 'vial')
-    fluid.setSlotVisible('horizon', p.cognitiveHorizon)
+    fluid.setSlotVisible('miniVTube', dockAnchored)
+    fluid.setSlotVisible('miniJar', dockAnchored && p.effortStyle === 'liquid')
+    fluid.setSlotVisible('miniNeb', dockAnchored && p.effortStyle === 'nebula')
+    fluid.setSlotVisible('heroJar', dockAnchored && openPop === 'effort' && p.effortStyle === 'liquid')
+    fluid.setSlotVisible('heroNeb', dockAnchored && openPop === 'effort' && p.effortStyle === 'nebula')
+    fluid.setSlotVisible('heroVTube', dockAnchored && openPop === 'vial')
+    fluid.setSlotVisible('horizon', horizonAnchored && p.cognitiveHorizon)
   }
 
   function applyFluidVialTarget(nextRatio: number, impulse = 0) {
@@ -396,28 +390,119 @@ export function mountOpticsDock(opts: {
     postSwitchTimer2 = setTimeout(() => { postSwitchTimer2 = null; scrapeLiveHostTelemetry(true) }, 240)
   }
 
+  function createLiteHaloSvg(): { svg: SVGSVGElement; rects: SVGRectElement[] } {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    svg.setAttribute('class', 'ap-halo-lite-svg')
+    svg.setAttribute('aria-hidden', 'true')
+    const classes = [
+      'ap-hl-base',
+      'ap-hl-c ap-hl-c1', 'ap-hl-c ap-hl-c2', 'ap-hl-c ap-hl-c3',
+      'ap-hl-d ap-hl-d1', 'ap-hl-d ap-hl-d2', 'ap-hl-d ap-hl-d3',
+      'ap-hl-a ap-hl-a1', 'ap-hl-a ap-hl-a2', 'ap-hl-a ap-hl-a3', 'ap-hl-a ap-hl-a4',
+    ]
+    const rects = classes.map((cls) => {
+      const r = document.createElementNS(ns, 'rect')
+      r.setAttribute('class', cls)
+      r.setAttribute('pathLength', '100')
+      svg.appendChild(r)
+      return r
+    })
+    return { svg, rects }
+  }
+
+  function syncLiteHaloGeometry() {
+    if (!haloLiteEl || !boundComposer) return
+    const bw = Math.round(boundComposer.offsetWidth)
+    const bh = Math.round(boundComposer.offsetHeight)
+    if (bw <= 4 || bh <= 4) return
+    const cs = typeof getComputedStyle === 'function' ? getComputedStyle(boundComposer) : null
+    const rawR = cs ? parseFloat(cs.borderTopLeftRadius) : 14
+    const rx = Math.max(0, Math.min(Math.min(bw, bh) * 0.5, Number.isFinite(rawR) ? Math.round(rawR) : 14))
+    const w = bw + 3, h2 = bh + 3
+    const sig = `${w}:${h2}:${rx}`
+    if (sig === lastHaloGeom) return
+    lastHaloGeom = sig
+    haloLiteEl.setAttribute('viewBox', `0 0 ${w} ${h2}`)
+    const rw = String(w - 2), rh = String(h2 - 2), rr = String(rx)
+    for (const r of haloLiteRects) {
+      r.setAttribute('x', '1'); r.setAttribute('y', '1')
+      r.setAttribute('width', rw); r.setAttribute('height', rh)
+      r.setAttribute('rx', rr); r.setAttribute('ry', rr)
+    }
+  }
+
+  function removeHaloNodes() {
+    haloFrameEl?.remove(); haloBloomEl?.remove(); haloLiteEl?.remove()
+    haloFrameEl = null; haloBloomEl = null; haloLiteEl = null; haloLiteRects = []; lastHaloGeom = ''
+  }
+
+  function syncComposerHaloNodes() {
+    if (!boundComposer) return
+    if (store.isLowPower()) {
+      if (haloFrameEl || haloBloomEl) { haloFrameEl?.remove(); haloBloomEl?.remove(); haloFrameEl = null; haloBloomEl = null }
+      if (!haloLiteEl || haloLiteEl.parentElement !== boundComposer) {
+        const created = createLiteHaloSvg()
+        haloLiteEl = created.svg; haloLiteRects = created.rects; lastHaloGeom = ''
+        boundComposer.prepend(haloLiteEl)
+      }
+      syncLiteHaloGeometry()
+    } else {
+      if (haloLiteEl) { haloLiteEl.remove(); haloLiteEl = null; haloLiteRects = []; lastHaloGeom = '' }
+      if (!haloFrameEl || !haloBloomEl || haloFrameEl.parentElement !== boundComposer) {
+        haloFrameEl?.remove(); haloBloomEl?.remove()
+        haloBloomEl = h('div', { class: 'ap-halo-bloom-layer', 'aria-hidden': 'true' }); haloBloomEl.appendChild(h('div', { class: 'ap-halo-spinner' }))
+        haloFrameEl = h('div', { class: 'ap-halo-frame', 'aria-hidden': 'true' }); haloFrameEl.appendChild(h('div', { class: 'ap-halo-spinner' }))
+        boundComposer.prepend(haloBloomEl, haloFrameEl)
+      }
+    }
+  }
+
+  function detachBoundComposer() {
+    if (boundComposer) {
+      unsubComposerResize?.(); unsubComposerResize = null
+      boundComposer.classList.remove('ap-halo-host')
+      boundComposer.removeAttribute(ATTRS.HALO)
+      boundComposer.removeAttribute(ATTRS.THINKING)
+      removeHaloNodes()
+      boundComposer = null
+    }
+    boundToolbarRow?.removeAttribute('data-ap-row'); boundToolbarRow = null
+    boundTrailing?.removeAttribute('data-ap-trailing'); boundTrailing = null
+    boundStd?.removeAttribute('data-ap-std'); boundStd = null
+    replacedModelSlot?.removeAttribute('data-ap-replaced-model'); replacedModelSlot = null
+    dockObserver?.disconnect(); dockObserver = null; observedDockStrip = null
+  }
+
   function bindHostAnchors() {
     const prefs = store.getPrefs()
-    if (prefs.cognitiveHorizon) {
-      const header = document.querySelector<HTMLElement>(DSH_DOM.CONVERSATION_HEADER)
-      if (header) {
-        if (horizonBar.parentElement !== header) {
-          if (getComputedStyle(header).position === 'static') header.style.position = 'relative'
-          horizonBar.style.cssText = 'position:absolute;top:100%;left:0;right:0'
-          header.appendChild(horizonBar); fluid.syncAllCanvases()
-        }
-      } else if (!horizonBar.isConnected) {
-        horizonBar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9940'
-        document.body.appendChild(horizonBar); fluid.syncAllCanvases()
+    const prevDockAnchored = dockAnchored
+    const prevHorizonAnchored = horizonAnchored
+
+    const header = prefs.cognitiveHorizon ? findVisibleElement(DSH_DOM.CONVERSATION_HEADER) : null
+    if (header) {
+      if (horizonBar.parentElement !== header) {
+        if (getComputedStyle(header).position === 'static') header.style.position = 'relative'
+        horizonBar.style.cssText = 'position:absolute;top:100%;left:0;right:0'
+        header.appendChild(horizonBar); fluid.syncAllCanvases()
       }
       horizonBar.style.display = 'flex'
-    } else horizonBar.style.display = 'none'
+      horizonAnchored = true
+    } else {
+      horizonBar.style.display = 'none'
+      if (horizonBar.isConnected) horizonBar.remove()
+      horizonAnchored = false
+    }
 
     const anchors = findComposerAnchors()
     if (anchors?.stackAnchor.parentElement) {
       const { haloCard, stackAnchor, modelSlot, standardControls, trailing, toolbarRow } = anchors
       const tag = (el: HTMLElement | null, prev: HTMLElement | null, attr: string) => {
-        if (el && el !== prev) { prev?.removeAttribute(attr); el.setAttribute(attr, '1'); return el }
+        if (el !== prev) {
+          prev?.removeAttribute(attr)
+          if (el) el.setAttribute(attr, '1')
+          return el
+        }
         return prev
       }
       boundToolbarRow = tag(toolbarRow, boundToolbarRow, 'data-ap-row')
@@ -436,29 +521,46 @@ export function mountOpticsDock(opts: {
           dockWrap.classList.add('ap-dock-inline')
           standardControls.insertBefore(dockWrap, modelSlot); fluid.syncAllCanvases()
         }
-      } else if (dockWrap.parentElement !== stackAnchor.parentElement || dockWrap.previousElementSibling !== stackAnchor) {
-        dockWrap.classList.remove('ap-dock-floating', 'ap-dock-inline')
-        dockWrap.classList.add('ap-dock-inflow', 'ap-glass')
-        stackAnchor.insertAdjacentElement('afterend', dockWrap); fluid.syncAllCanvases()
+      } else {
+        replacedModelSlot = tag(null, replacedModelSlot, 'data-ap-replaced-model')
+        if (dockWrap.parentElement !== stackAnchor.parentElement || dockWrap.previousElementSibling !== stackAnchor) {
+          dockWrap.classList.remove('ap-dock-floating', 'ap-dock-inline')
+          dockWrap.classList.add('ap-dock-inflow', 'ap-glass')
+          stackAnchor.insertAdjacentElement('afterend', dockWrap); fluid.syncAllCanvases()
+        }
       }
+      dockWrap.style.display = ''
+      dockAnchored = true
 
       let composerSwapped = false
       if (haloCard !== boundComposer) {
-        if (boundComposer) { composerSwapped = true; unsubComposerResize?.(); unsubComposerResize = null; boundComposer.classList.remove('ap-halo-host'); haloFrameEl?.remove(); haloBloomEl?.remove() }
+        if (boundComposer) {
+          composerSwapped = true
+          unsubComposerResize?.(); unsubComposerResize = null
+          boundComposer.classList.remove('ap-halo-host')
+          boundComposer.removeAttribute(ATTRS.HALO); boundComposer.removeAttribute(ATTRS.THINKING)
+          removeHaloNodes()
+        }
         boundComposer = haloCard; boundComposer.classList.add('ap-halo-host')
-        unsubComposerResize = bus.onResize(boundComposer, repositionOpenPopover)
-        haloBloomEl = h('div', { class: 'ap-halo-bloom-layer', 'aria-hidden': 'true' }); haloBloomEl.appendChild(h('div', { class: 'ap-halo-spinner' }))
-        haloFrameEl = h('div', { class: 'ap-halo-frame', 'aria-hidden': 'true' }); haloFrameEl.appendChild(h('div', { class: 'ap-halo-spinner' }))
-        boundComposer.prepend(haloBloomEl, haloFrameEl)
+        unsubComposerResize = bus.onResize(boundComposer, () => { repositionOpenPopover(); syncLiteHaloGeometry() })
       }
-      handlePossibleSessionSwitch(composerSwapped)
+      syncComposerHaloNodes()
+      boundComposer.setAttribute(ATTRS.HALO, prefs.haloStyle)
+      handlePossibleSessionSwitch(composerSwapped || !prevDockAnchored)
       scheduleContextScrape()
-    } else if (dockWrap.parentElement !== document.body) {
-      dockWrap.classList.remove('ap-dock-inflow', 'ap-dock-inline')
-      dockWrap.classList.add('ap-dock-floating', 'ap-glass')
-      document.body.appendChild(dockWrap)
+    } else {
+      dockAnchored = false
+      dockWrap.style.display = 'none'
+      dockWrap.classList.remove('ap-dock-floating', 'ap-dock-inflow', 'ap-dock-inline', 'ap-glass')
+      if (dockWrap.isConnected) dockWrap.remove()
+      if (openPop !== 'none') togglePopover('none')
+      detachBoundComposer()
     }
-    boundComposer?.setAttribute(ATTRS.HALO, prefs.haloStyle)
+
+    if (dockAnchored !== prevDockAnchored || horizonAnchored !== prevHorizonAnchored) {
+      syncCanvasVisibility()
+      if (dockAnchored || horizonAnchored) requestAnimationFrame(() => fluid.syncAllCanvases())
+    }
   }
 
   function syncEffortDOM() {
@@ -596,6 +698,7 @@ export function mountOpticsDock(opts: {
   }
 
   function togglePopover(which: 'vial' | 'effort' | 'periodic' | 'none') {
+    if (!dockAnchored && which !== 'none') which = 'none'
     const next = which === openPop ? 'none' : which
     openPop = next
     popVial.style.display = next === 'vial' ? 'block' : 'none'
@@ -655,7 +758,7 @@ export function mountOpticsDock(opts: {
       requestAnimationFrame(() => fluid.syncAllCanvases())
     }
     boundComposer?.setAttribute(ATTRS.THINKING, '1'); audio.play(fluid.tierIdx, 'detent')
-    if (prefs.photonConduit) { const r = getAnchorRects(); if (r.effort) fluid.launchPhotons(r.effort, r.vial, r.horizon) }
+    if (!store.isLowPower() && prefs.photonConduit) { const r = getAnchorRects(); if (r.effort) fluid.launchPhotons(r.effort, r.vial, r.horizon) }
     opts.onTriggerSymphonyHook?.(); syncTelemetryDOM(); fluid.wake()
     if (symphonyTimer) clearTimeout(symphonyTimer)
     symphonyTimer = setTimeout(() => {
@@ -677,30 +780,41 @@ export function mountOpticsDock(opts: {
     if ((t instanceof HTMLTextAreaElement ? t.value : (t.textContent || '')).trim()) fireSendIfFresh()
   }
   const onPointerMove = (e: PointerEvent) => {
-    if (!store.getPrefs().cursorOptics) return
+    if (store.isLowPower() || !store.getPrefs().cursorOptics) return
     ptrX = e.clientX; ptrY = e.clientY
     if (!ptrRaf) ptrRaf = requestAnimationFrame(() => { ptrRaf = 0; cursorCausticEl.style.transform = `translate3d(${ptrX - 160}px,${ptrY - 160}px,0)` })
   }
-  const onNavSwitch = () => handlePossibleSessionSwitch(false)
+  const setPointerOpticsActive = (on: boolean) => {
+    if (on === pointerBound) return
+    pointerBound = on
+    if (on) window.addEventListener('pointermove', onPointerMove, { passive: true })
+    else {
+      window.removeEventListener('pointermove', onPointerMove)
+      if (ptrRaf) { cancelAnimationFrame(ptrRaf); ptrRaf = 0 }
+    }
+  }
+  const onNavSwitch = () => {
+    bus.scheduleWrite('ap:anchors', () => bindHostAnchors())
+    if (dockAnchored) handlePossibleSessionSwitch(false)
+  }
   const onSidebarClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement | null
     if (!t?.closest(DSH_DOM.SIDEBAR)) return
-    requestAnimationFrame(() => handlePossibleSessionSwitch(false))
+    requestAnimationFrame(() => { bindHostAnchors(); if (dockAnchored) handlePossibleSessionSwitch(false) })
     if (postSwitchTimer) clearTimeout(postSwitchTimer)
-    postSwitchTimer = setTimeout(() => { postSwitchTimer = null; handlePossibleSessionSwitch(false) }, 120)
+    postSwitchTimer = setTimeout(() => { postSwitchTimer = null; bindHostAnchors(); if (dockAnchored) handlePossibleSessionSwitch(false) }, 120)
   }
   document.addEventListener('click', onComposerClick, true)
   document.addEventListener('click', onSidebarClick, true)
   document.addEventListener('keydown', onComposerKeyDown, true)
-  window.addEventListener('pointermove', onPointerMove, { passive: true })
   window.addEventListener('popstate', onNavSwitch)
   window.addEventListener('hashchange', onNavSwitch)
 
   const unsubBus = bus.onMutation(() => {
     bus.scheduleWrite('ap:anchors', () => {
       bindHostAnchors()
-      const streaming = Boolean(document.querySelector(`${DSH_DOM.STREAMING}, ${DSH_DOM.RUNNING_ROW}`))
-      if (streaming && store.getPrefs().cognitiveHorizon) {
+      const streaming = dockAnchored && Boolean(findVisibleElement(`${DSH_DOM.STREAMING}, ${DSH_DOM.RUNNING_ROW}`))
+      if (streaming && store.getPrefs().cognitiveHorizon && horizonAnchored) {
         fluid.horizonTarget = 1; horizonBar.setAttribute('data-active', '1'); horizonLabel.style.opacity = '1'
         boundComposer?.setAttribute(ATTRS.THINKING, '1'); fluid.wake()
       } else if (!symphonyTimer) {
@@ -712,8 +826,14 @@ export function mountOpticsDock(opts: {
 
   function applyPrefs() {
     const p = store.getPrefs()
-    fluid.autoSleep = p.autoSleep; audio.setEnabled(p.soundEnabled)
-    cursorCausticEl.style.display = p.cursorOptics ? 'block' : 'none'
+    const lowPower = store.isLowPower()
+    fluid.lowPower = lowPower
+    fluid.autoSleep = lowPower || p.autoSleep
+    audio.setEnabled(p.soundEnabled)
+    auroraEl.style.display = lowPower ? 'none' : ''
+    const wantCursor = !lowPower && p.cursorOptics
+    cursorCausticEl.style.display = wantCursor ? 'block' : 'none'
+    setPointerOpticsActive(wantCursor)
     miniJar.style.display = p.effortStyle === 'liquid' ? 'block' : 'none'
     miniNeb.style.display = p.effortStyle === 'nebula' ? 'block' : 'none'
     miniCrystal.style.display = p.effortStyle === 'crystal' ? 'flex' : 'none'
@@ -721,7 +841,7 @@ export function mountOpticsDock(opts: {
     hNeb.style.display = p.effortStyle === 'nebula' ? 'block' : 'none'
     hCry.style.display = p.effortStyle === 'crystal' ? 'block' : 'none'
     popEffort.querySelectorAll<HTMLElement>('[data-ap-eff-mode]').forEach((b) => b.classList.toggle('ap-active', b.dataset.apEffMode === p.effortStyle))
-    bindHostAnchors(); handlePossibleSessionSwitch(); syncCanvasVisibility(); syncEffortDOM(); syncTelemetryDOM()
+    bindHostAnchors(); if (dockAnchored) handlePossibleSessionSwitch(); syncCanvasVisibility(); syncEffortDOM(); syncTelemetryDOM()
     modelPicker.sync(store.getModels(), store.getActiveModel()?.id ?? null)
     requestAnimationFrame(() => fluid.syncAllCanvases())
   }
@@ -754,7 +874,7 @@ export function mountOpticsDock(opts: {
       if (ptrRaf) { cancelAnimationFrame(ptrRaf); ptrRaf = 0 }
       dockObserver?.disconnect(); dockObserver = null; observedDockStrip = null
       document.removeEventListener('click', onComposerClick, true); document.removeEventListener('click', onSidebarClick, true); document.removeEventListener('keydown', onComposerKeyDown, true)
-      document.removeEventListener('pointerdown', onOutsidePointerDown, true); window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('resize', onWindowResize)
+      document.removeEventListener('pointerdown', onOutsidePointerDown, true); setPointerOpticsActive(false); window.removeEventListener('resize', onWindowResize)
       window.removeEventListener('popstate', onNavSwitch); window.removeEventListener('hashchange', onNavSwitch)
       unsubBus(); unsubStore(); unsubComposerResize?.(); for (const u of unsubResizes) u()
       for (const k of ['conduit', 'miniJar', 'miniNeb', 'miniVTube', 'heroJar', 'heroNeb', 'heroVTube', 'horizon']) fluid.unregisterCanvas(k)
@@ -762,7 +882,7 @@ export function mountOpticsDock(opts: {
       boundToolbarRow?.removeAttribute('data-ap-row'); boundTrailing?.removeAttribute('data-ap-trailing')
       boundStd?.removeAttribute('data-ap-std'); replacedModelSlot?.removeAttribute('data-ap-replaced-model')
       if (boundComposer) { boundComposer.classList.remove('ap-halo-host'); boundComposer.removeAttribute(ATTRS.HALO); boundComposer.removeAttribute(ATTRS.THINKING) }
-      haloFrameEl?.remove(); haloBloomEl?.remove(); horizonBar.remove(); dockWrap.remove()
+      removeHaloNodes(); horizonBar.remove(); dockWrap.remove()
       popVial.remove(); popEffort.remove(); modelPicker.dispose(); auroraEl.remove(); cursorCausticEl.remove(); conduitCanvas.remove()
     },
   }

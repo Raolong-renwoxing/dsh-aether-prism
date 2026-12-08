@@ -1,10 +1,12 @@
-import type { AccentId, AetherPrismPrefs, EffortStyleId, HaloStyleId, PaletteId, SkinId } from '@contracts/prefs'
+import type { AccentId, AetherPrismPrefs, EffortStyleId, HaloStyleId, PaletteId, PerfModeId, SkinId } from '@contracts/prefs'
 import { ACCENT_SWATCHES, PALETTES, SKINS } from '@skins/tokens'
 import { h } from '../dom'
+import { formatGraphicsProfileLabel } from '../perf-probe'
 import type { AetherClientStore } from '../store'
 
 export interface AppearanceStudioHandle { open(): void; close(): void; toggle(): void; dispose(): void }
 
+const PERF_MODES: ReadonlyArray<readonly [PerfModeId, string]> = [['auto', '⚡ 自动适配'], ['lite', '🪶 无GPU省电'], ['full', '✨ 全效渲染']]
 const EFFORT_MODES: ReadonlyArray<readonly [EffortStyleId, string]> = [['liquid', '🧪 磁吸液态罐'], ['nebula', '✨ 星云粒子轨'], ['crystal', '💎 切工水晶']]
 const HALO_MODES: ReadonlyArray<readonly [HaloStyleId, string]> = [['comet', '☄️ 单弧彗星'], ['dual', '⚡ 双极追光'], ['aurora', '🌈 全周棱镜环'], ['off', '关闭']]
 const TOGGLES: ReadonlyArray<readonly [keyof AetherPrismPrefs, string]> = [
@@ -21,7 +23,7 @@ export function mountAppearanceStudio(store: AetherClientStore): AppearanceStudi
 
   let built = false, opened = false
   let wpInput: HTMLInputElement | null = null, ovLbl: HTMLElement | null = null, blLbl: HTMLElement | null = null
-  let ovInp: HTMLInputElement | null = null, blInp: HTMLInputElement | null = null
+  let ovInp: HTMLInputElement | null = null, blInp: HTMLInputElement | null = null, perfHintEl: HTMLElement | null = null
 
   const mkGroup = (title: string, attr: string, items: ReadonlyArray<readonly [string, string]>) => {
     const box = h('div'), row = h('div', { class: 'ap-row' })
@@ -61,7 +63,14 @@ export function mountAppearanceStudio(store: AetherClientStore): AppearanceStudi
     col1.append(skinWrap, h('div', { style: 'font-weight:700;margin-top:4px' }, '配色方案'), palWrap, h('div', { style: 'font-weight:700;margin-top:4px' }, '工业强调色'), accWrap)
 
     const col2 = h('div', { class: 'ap-surface ap-stack', style: 'padding:12px' })
-    col2.append(h('div', { style: 'font-weight:700' }, '2. 流体光学 & 走马灯光圈'), mkGroup('推理轨道视觉风格', 'data-st-eff', EFFORT_MODES), mkGroup('输入框四周走马灯光圈', 'data-st-halo', HALO_MODES))
+    perfHintEl = h('div', { class: 'ap-muted ap-mono', style: 'font-size:11px;margin-top:-4px' })
+    col2.append(
+      h('div', { style: 'font-weight:700' }, '2. 渲染性能 & 流体光学'),
+      mkGroup('渲染性能模式（无GPU环境自动降载）', 'data-st-perf', PERF_MODES),
+      perfHintEl,
+      mkGroup('推理轨道视觉风格', 'data-st-eff', EFFORT_MODES),
+      mkGroup('输入框四周走马灯光圈', 'data-st-halo', HALO_MODES),
+    )
     const boolWrap = h('div', { class: 'ap-stack', style: 'gap:6px;padding-top:6px;border-top:1px solid var(--ap-border)' })
     for (const [key, label] of TOGGLES) { const r = h('label', { class: 'ap-studio-check' }); r.append(h('span', undefined, label), h('input', { 'data-st-bool': key, type: 'checkbox' })); boolWrap.appendChild(r) }
     col2.appendChild(boolWrap)
@@ -89,6 +98,7 @@ export function mountAppearanceStudio(store: AetherClientStore): AppearanceStudi
       else if (d.stAcc) store.updatePrefs({ accent: d.stAcc as AccentId })
       else if (d.stEff) store.updatePrefs({ effortStyle: d.stEff as EffortStyleId })
       else if (d.stHalo) store.updatePrefs({ haloStyle: d.stHalo as HaloStyleId })
+      else if (d.stPerf) store.updatePrefs({ perfMode: d.stPerf as PerfModeId })
     })
     panel.addEventListener('change', (e) => { const i = e.target as HTMLInputElement | null; if (i?.dataset.stBool) store.updatePrefs({ [i.dataset.stBool]: i.checked }) })
     panel.addEventListener('input', (e) => { const i = e.target as HTMLInputElement | null; if (i?.dataset.stRange) store.updatePrefs({ [i.dataset.stRange]: Number(i.value) }) })
@@ -99,7 +109,12 @@ export function mountAppearanceStudio(store: AetherClientStore): AppearanceStudi
     const p = store.getPrefs()
     const mark = (attr: string, key: keyof DOMStringMap, val: string) => panel.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((b) => b.classList.toggle('ap-active', b.dataset[key] === val))
     mark('data-st-skin', 'stSkin', p.skin); mark('data-st-pal', 'stPal', p.palette); mark('data-st-acc', 'stAcc', p.accent)
-    mark('data-st-eff', 'stEff', p.effortStyle); mark('data-st-halo', 'stHalo', p.haloStyle)
+    mark('data-st-eff', 'stEff', p.effortStyle); mark('data-st-halo', 'stHalo', p.haloStyle); mark('data-st-perf', 'stPerf', p.perfMode)
+    if (perfHintEl) {
+      const prof = store.getGraphicsProfile()
+      const eff = store.isLowPower() ? '省电降载中（0模糊 / 1x画布 / 轻量矢量走马灯）' : '全效渲染中'
+      perfHintEl.textContent = `环境检测：${formatGraphicsProfileLabel(prof)} · ${eff}`
+    }
     panel.querySelectorAll<HTMLInputElement>('[data-st-bool]').forEach((i) => { i.checked = Boolean(p[i.dataset.stBool as keyof AetherPrismPrefs]) })
     if (wpInput && document.activeElement !== wpInput) wpInput.value = p.wallpaperPath
     if (ovLbl) ovLbl.textContent = `对话页护眼蒙版 (${p.convOverlayOpacity}%)`

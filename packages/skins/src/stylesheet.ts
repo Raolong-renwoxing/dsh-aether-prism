@@ -211,9 +211,9 @@ ${R} [data-composer-dock]>span[style*="--dsh-context-"],${R} [data-composer-dock
 @keyframes apPetSpin{0%{transform:translateY(-6px) rotate(0deg) scale(1)}45%{transform:translateY(-22px) rotate(180deg) scale(1.14)}100%{transform:translateY(-6px) rotate(360deg) scale(1)}}
 @keyframes apRainbowSpin{0%{filter:hue-rotate(0deg)}100%{filter:hue-rotate(360deg)}}
 @keyframes apOrbArc{0%{opacity:0;transform:translate(var(--ox0),var(--oy0)) scale(0.5)}20%{opacity:1;transform:translate(calc((var(--ox0) + var(--ox1)) * 0.5),calc(var(--oy0) - 36px)) scale(1.15)}85%{opacity:1;transform:translate(var(--ox1),var(--oy1)) scale(1)}100%{opacity:0;transform:translate(var(--ox1),calc(var(--oy1) - 10px)) scale(1.35)}}
+.ap-pet-stage{position:relative;display:flex;align-items:flex-end;justify-content:flex-end;gap:12px;padding:2px 14px 0;min-height:52px;transition:min-height 300ms cubic-bezier(.22,1,.36,1)}
 .ap-pet-inflow{width:100%;max-width:var(--dsh-composer-card-max-width,780px);margin:0 auto -2px;position:relative;z-index:22;container-type:inline-size}
 .ap-pet-floating{position:fixed;right:22px;bottom:66px;z-index:9955}
-.ap-pet-stage{position:relative;display:flex;align-items:flex-end;justify-content:flex-end;gap:12px;padding:2px 14px 0;min-height:52px;transition:min-height 300ms cubic-bezier(.22,1,.36,1)}
 .ap-pet-stage.ap-stacked{min-height:118px}
 .ap-pet-actions{position:absolute;left:8px;bottom:6px;display:inline-flex;align-items:center;gap:5px;opacity:0;transform:translateY(4px);pointer-events:none;z-index:26;transition:opacity 200ms ease,transform 220ms cubic-bezier(.22,1,.36,1)}
 .ap-pet-stage:hover .ap-pet-actions,.ap-pet-stage.ap-stacked .ap-pet-actions{opacity:1;transform:translateY(0);pointer-events:auto}
@@ -244,5 +244,44 @@ ${R} [data-composer-dock]>span[style*="--dsh-context-"],${R} [data-composer-dock
 ::highlight(ap-ink-3){color:color-mix(in srgb,var(--ap-fg) 66%,transparent)}
 ::highlight(ap-ink-4){color:color-mix(in srgb,var(--ap-fg) 84%,transparent)}
 ::highlight(ap-ink-5){color:var(--ap-fg)}
+
+/* Ultra-Light SVG Vector Marquee Halo (No-GPU / Lite Mode: 0 blur, 0 mask, ~18-22fps, auto-pause on blur) */
+@keyframes apDash0{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}
+@keyframes apDash12{from{stroke-dashoffset:-12.5}to{stroke-dashoffset:-112.5}}
+@keyframes apDash14{from{stroke-dashoffset:-14}to{stroke-dashoffset:-114}}
+@keyframes apDash22{from{stroke-dashoffset:-22.5}to{stroke-dashoffset:-122.5}}
+@keyframes apDash25{from{stroke-dashoffset:-25}to{stroke-dashoffset:-125}}
+@keyframes apDash50{from{stroke-dashoffset:-50}to{stroke-dashoffset:-150}}
+@keyframes apDash75{from{stroke-dashoffset:-75}to{stroke-dashoffset:-175}}
+.ap-halo-lite-svg{position:absolute;inset:-1.5px;width:calc(100% + 3px);height:calc(100% + 3px);pointer-events:none;z-index:6;overflow:visible;contain:strict}
+.ap-halo-lite-svg rect{fill:none;stroke-width:1.8;stroke-linecap:round;display:none}
+.ap-halo-lite-svg .ap-hl-base{display:block;stroke:var(--ap-border-strong);stroke-width:1;opacity:0.72}
+.ap-halo-host[${ATTRS.HALO}="off"] .ap-halo-lite-svg{display:none!important}
+.ap-halo-host[${ATTRS.HALO}="comet"] .ap-hl-c{display:block}
+.ap-halo-host[${ATTRS.HALO}="dual"] .ap-hl-d{display:block}
+.ap-halo-host[${ATTRS.HALO}="aurora"] .ap-hl-a{display:block}
+.ap-halo-lite-svg .ap-hl-c1{stroke:var(--ap-halo-c2);stroke-dasharray:26 74;opacity:0.78;animation:apDash0 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-c2{stroke:var(--ap-halo-c1);stroke-dasharray:12 88;animation:apDash14 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-c3{stroke:rgba(255,255,255,0.92);stroke-dasharray:3.5 96.5;animation:apDash22 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-d1{stroke:var(--ap-halo-c1);stroke-dasharray:16 84;animation:apDash0 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-d2{stroke:var(--ap-halo-c2);stroke-dasharray:16 84;animation:apDash50 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-d3{stroke:rgba(255,255,255,0.9);stroke-dasharray:3.5 46.5;animation:apDash12 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-a1{stroke:var(--ap-halo-c1);stroke-dasharray:26 74;animation:apDash0 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-a2{stroke:var(--ap-halo-c2);stroke-dasharray:26 74;animation:apDash25 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-a3{stroke:#34d399;stroke-dasharray:26 74;animation:apDash50 5.4s steps(96,end) infinite}
+.ap-halo-lite-svg .ap-hl-a4{stroke:var(--ap-halo-c3);stroke-dasharray:26 74;animation:apDash75 5.4s steps(96,end) infinite}
+.ap-halo-host:focus-within .ap-halo-lite-svg rect:not(.ap-hl-base){animation-duration:2.9s;animation-timing-function:steps(58,end)}
+.ap-halo-host[${ATTRS.THINKING}="1"] .ap-halo-lite-svg rect:not(.ap-hl-base){animation-duration:1.4s;animation-timing-function:steps(32,end)}
+${R}[${ATTRS.PAUSED}="1"] .ap-halo-lite-svg rect,${R}[${ATTRS.PAUSED}="1"] .ap-halo-spinner{animation-play-state:paused!important}
+
+/* Low-Power / No-GPU Software-Rendering Profile */
+${R}[${ATTRS.PERF}="lite"] .ap-glass,${R}[${ATTRS.PERF}="lite"] .ap-mp-shell,${R}[${ATTRS.PERF}="lite"] .ap-studio-backdrop,${R}[${ATTRS.PERF}="lite"] .ap-pet-actions .ap-btn,${R}[${ATTRS.PERF}="lite"] .ap-pet-bubble{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+${R}[${ATTRS.PERF}="lite"] .ap-glass{background:var(--ap-surface)!important;box-shadow:0 8px 24px rgba(0,0,0,0.34)!important}
+${R}[${ATTRS.PERF}="lite"] .ap-studio-backdrop{background:rgba(4,6,12,0.72)!important}
+${R}[${ATTRS.PERF}="lite"] .ap-ambient-aurora,${R}[${ATTRS.PERF}="lite"] .ap-cursor-caustic,${R}[${ATTRS.PERF}="lite"] .ap-hero-caustic,${R}[${ATTRS.PERF}="lite"] .ap-conduit-canvas,${R}[${ATTRS.PERF}="lite"] .ap-halo-frame,${R}[${ATTRS.PERF}="lite"] .ap-halo-bloom-layer{display:none!important;will-change:auto!important}
+${R}[${ATTRS.PERF}="lite"] .ap-halo-host[${ATTRS.HALO}="off"]{border-color:var(--ap-border-strong)!important}
+${R}[${ATTRS.PERF}="lite"] .ap-halo-spinner,${R}[${ATTRS.PERF}="lite"] .ap-spring-in,${R}[${ATTRS.PERF}="lite"] .ap-crystal-bar::after,${R}[${ATTRS.PERF}="lite"] .ap-pet-sprite,${R}[${ATTRS.PERF}="lite"] .ap-pet-overclock svg{animation:none!important;will-change:auto!important}
+${R}[${ATTRS.PERF}="lite"] .ap-pet-overclock svg,${R}[${ATTRS.PERF}="lite"] .ap-wallpaper-media{filter:none!important}
+${R}[${ATTRS.PERF}="lite"] .ap-hjar,${R}[${ATTRS.PERF}="lite"] .ap-nebula-orb,${R}[${ATTRS.PERF}="lite"] .ap-btn,${R}[${ATTRS.PERF}="lite"] .ap-horizon-bar{transition:none!important}
 `
 }

@@ -11,6 +11,8 @@ export const ATTRS = {
   HALO: 'data-ap-halo',
   THINKING: 'data-ap-thinking',
   ZEN: 'data-ap-zen',
+  PERF: 'data-ap-perf',
+  PAUSED: 'data-ap-paused',
   STAMP: 'data-ap-style-stamp',
 } as const
 

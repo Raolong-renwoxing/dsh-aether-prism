@@ -55,10 +55,23 @@ function cachedGrad(slot: CanvasSlot, key: string, x0: number, y0: number, x1: n
 
 export class FluidOpticsEngine {
   private _tierIdx = 2
+  private _lowPower = false
   get tierIdx(): number { return this._tierIdx }
   set tierIdx(v: number) {
     const next = Number.isFinite(v) ? Math.max(0, Math.min(3, Math.round(v))) : this._tierIdx
     if (next !== this._tierIdx) { this._tierIdx = next; this.callbacks.onTierChange?.(next) }
+  }
+  get lowPower(): boolean { return this._lowPower }
+  set lowPower(v: boolean) {
+    const next = Boolean(v)
+    if (next === this._lowPower) return
+    this._lowPower = next
+    if (next && this.conduitDirty) {
+      this.conduitDirty = false
+      const c = this.slots.get('conduit')
+      if (c) { c.visible = false; c.canvas.style.display = 'none'; this.releaseCanvasSlot(c) }
+    }
+    this.syncAllCanvases()
   }
 
   eFill = EFFORT_TIERS[2].snap; eTarget = EFFORT_TIERS[2].snap; eVel = 0; eSlosh = 0; eSloshVel = 0
@@ -66,7 +79,7 @@ export class FluidOpticsEngine {
   horizonEnergy = 0; horizonTarget = 0; phase = 0
   dragging = false; autoSleep = true; sleeping = false; lastFrameMs = 0.11
 
-  private rafId = 0; private idleFrames = 0; private frameCount = 0; private lastStepTs = 0
+  private rafId = 0; private idleFrames = 0; private frameCount = 0; private lastStepTs = 0; private lastDrawTs = 0
   private conduitDirty = false; private horizonStaticKey = ''; private disposed = false
 
   // Cache-local interleaved TypedArrays (AoS: 1 cache line per particle, zero GC)
@@ -117,6 +130,7 @@ export class FluidOpticsEngine {
     const slot: CanvasSlot = { el, canvas, ctx: canvas.getContext('2d', { alpha: true }), w: 0, h: 0, dpr: 1, visible, gradKey: '', grad: null }
     this.slots.set(key, slot)
     if (visible) this.syncCanvas(slot)
+    else this.releaseCanvasSlot(slot)
   }
 
   setSlotVisible(key: string, visible: boolean): void {
@@ -124,9 +138,14 @@ export class FluidOpticsEngine {
     if (!slot) return
     slot.visible = visible
     if (visible) { this.syncCanvas(slot); this.horizonStaticKey = ''; this.wake() }
+    else this.releaseCanvasSlot(slot)
   }
 
-  unregisterCanvas(key: string): void { this.slots.delete(key) }
+  unregisterCanvas(key: string): void {
+    const slot = this.slots.get(key)
+    if (slot) this.releaseCanvasSlot(slot)
+    this.slots.delete(key)
+  }
 
   syncAllCanvases(): void {
     for (const slot of this.slots.values()) if (slot.visible) this.syncCanvas(slot)
@@ -134,9 +153,15 @@ export class FluidOpticsEngine {
     this.wake()
   }
 
+  private releaseCanvasSlot(slot: CanvasSlot): void {
+    slot.w = 0; slot.h = 0; slot.gradKey = ''; slot.grad = null
+    if (slot.canvas.width !== 0) slot.canvas.width = 0
+    if (slot.canvas.height !== 0) slot.canvas.height = 0
+  }
+
   private syncCanvas(slot: CanvasSlot): void {
     if (!slot.ctx) return
-    const dpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2)
+    const dpr = this._lowPower ? 1 : Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2)
     const w = slot.el.clientWidth, h = slot.el.clientHeight
     if (w > 0 && h > 0 && (w !== slot.w || h !== slot.h || dpr !== slot.dpr)) {
       slot.w = w; slot.h = h; slot.dpr = dpr; slot.gradKey = ''; slot.grad = null
@@ -146,6 +171,13 @@ export class FluidOpticsEngine {
   }
 
   launchPhotons(fromRect: DOMRect, vialRect: DOMRect | null, horizonRect: DOMRect | null): void {
+    if (this._lowPower) return
+    const conduit = this.slots.get('conduit')
+    if (conduit) {
+      conduit.visible = true
+      conduit.canvas.style.display = 'block'
+      this.syncCanvas(conduit)
+    }
     const sx = fromRect.left + fromRect.width * 0.5, sy = fromRect.top + fromRect.height * 0.5
     const vx = vialRect ? vialRect.left + vialRect.width * 0.4 : sx - 180
     const vy = vialRect ? vialRect.top + vialRect.height * 0.5 : sy
@@ -231,6 +263,11 @@ export class FluidOpticsEngine {
   private step(): void {
     if (this.disposed) return
     const t0 = performance.now()
+    if (this._lowPower && this.lastDrawTs > 0 && t0 - this.lastDrawTs < 48) {
+      this.rafId = requestAnimationFrame(this.boundStep)
+      return
+    }
+    this.lastDrawTs = t0
     const dtScale = this.lastStepTs > 0 ? (t0 - this.lastStepTs) / 16.6667 : 1
     this.lastStepTs = t0
     const baseEnergy = this.stepPhysicsOnly(dtScale)
@@ -242,16 +279,22 @@ export class FluidOpticsEngine {
       const c = this.getSlot('conduit')
       if (c) photonsAlive = this.drawConduit(c, ePal, dtScale)
       else this.conduitDirty = false
+      if (!this.conduitDirty) {
+        const slot = this.slots.get('conduit')
+        if (slot) { slot.visible = false; slot.canvas.style.display = 'none'; this.releaseCanvasSlot(slot) }
+      }
     }
     this.lastFrameMs = this.lastFrameMs * 0.85 + (performance.now() - t0) * 0.15
     this.frameCount++
 
-    if (this.autoSleep && !this.dragging && baseEnergy + photonsAlive < 0.0014) {
-      if (++this.idleFrames > 22) {
+    const sleepEnabled = this.autoSleep || this._lowPower
+    const sleepLimit = this._lowPower ? 6 : 22
+    if (sleepEnabled && !this.dragging && baseEnergy + photonsAlive < 0.0014) {
+      if (++this.idleFrames > sleepLimit) {
         this.eFill = this.eTarget; this.vFill = this.vTarget
         this.eVel = this.eSlosh = this.eSloshVel = this.vVel = this.vSlosh = this.vSloshVel = 0
         this.renderVisible(sampleEffortPalette(this.eFill), sampleVialPalette(this.vFill), 0, 0, 0)
-        this.sleeping = true; this.rafId = 0
+        this.sleeping = true; this.rafId = 0; this.lastDrawTs = 0
         this.callbacks.onPerfUpdate?.(true, this.lastFrameMs)
         return
       }
@@ -265,6 +308,13 @@ export class FluidOpticsEngine {
     const ctx = slot.ctx!, { w, h } = slot
     ctx.clearRect(0, 0, w, h)
     const edgeX = Math.max(6, Math.min(w - 2, w * fill))
+    if (this._lowPower) {
+      ctx.fillStyle = cachedGrad(slot, `h:${h}:${pal.mid}`, 0, 0, 0, h, [[0, pal.top], [0.45, pal.mid], [1, pal.bot]])
+      ctx.fillRect(0, 0, edgeX, h)
+      ctx.fillStyle = 'rgba(255,255,255,0.75)'
+      ctx.fillRect(Math.max(0, edgeX - 1.5), 0, 1.5, h)
+      return
+    }
     const amp = (isMini ? 2.1 : 4.8) + this._tierIdx * (isMini ? 0.6 : 1.4) + Math.min(isMini ? 5 : 13, Math.abs(slosh) * (isMini ? 10 : 25))
     const tilt = slosh * (isMini ? 10 : 26), stepY = isMini ? 3 : 4
 
@@ -306,6 +356,13 @@ export class FluidOpticsEngine {
       return
     }
     const surfaceY = Math.max(4, Math.min(h - 3, h * (1 - fill)))
+    if (this._lowPower) {
+      ctx.fillStyle = cachedGrad(slot, `v:${Math.round(surfaceY)}:${h}:${pal.mid}`, 0, surfaceY, 0, h, [[0, pal.top], [0.32, pal.mid], [1, pal.bot]])
+      ctx.fillRect(0, surfaceY, w, h - surfaceY)
+      ctx.fillStyle = pal.meniscus
+      ctx.fillRect(0, surfaceY, w, isMini ? 1.5 : 2.5)
+      return
+    }
     const amp = (isMini ? 1.2 : 2.6) + Math.min(isMini ? 3 : 8, Math.abs(slosh) * (isMini ? 6 : 16))
     const tilt = slosh * (isMini ? 4 : 10), stepX = isMini ? 2 : 3
 
@@ -343,6 +400,7 @@ export class FluidOpticsEngine {
     const activeW = Math.max(1, w * fill)
     ctx.fillStyle = cachedGrad(slot, `n:${Math.round(activeW)}`, 0, 0, activeW, 0, [[0, 'rgba(99,102,241,0.35)'], [0.65, 'rgba(139,92,246,0.85)'], [1, 'rgba(216,180,254,0.95)']])
     ctx.fillRect(0, 0, activeW, h)
+    if (this._lowPower) return
     for (let pass = 0; pass < 2; pass++) {
       ctx.fillStyle = pass === 0 ? '#ffffff' : '#c4b5fd'
       for (let b = 0; b < 4; b++) {
@@ -362,13 +420,13 @@ export class FluidOpticsEngine {
 
   private drawHorizon(slot: CanvasSlot, energy: number, ePal: EffortFluidPalette): void {
     const ctx = slot.ctx!, { w, h } = slot, midY = h * 0.5
-    if (energy < 0.015) {
-      const sKey = `${w}:${h}:${ePal.back}`
+    if (this._lowPower || energy < 0.015) {
+      const sKey = `${w}:${h}:${this._lowPower && energy >= 0.015 ? ePal.mid : ePal.back}`
       if (this.horizonStaticKey === sKey) return
       this.horizonStaticKey = sKey
       ctx.clearRect(0, 0, w, h)
-      ctx.strokeStyle = cachedGrad(slot, `hz:${sKey}`, 0, 0, w, 0, [[0, 'transparent'], [0.5, ePal.back], [1, 'transparent']])
-      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke()
+      ctx.strokeStyle = cachedGrad(slot, `hz:${sKey}`, 0, 0, w, 0, [[0, 'transparent'], [0.5, this._lowPower && energy >= 0.015 ? ePal.mid : ePal.back], [1, 'transparent']])
+      ctx.lineWidth = this._lowPower && energy >= 0.015 ? 2 : 1; ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke()
       return
     }
     this.horizonStaticKey = ''; ctx.clearRect(0, 0, w, h)
@@ -415,6 +473,7 @@ export class FluidOpticsEngine {
     this.disposed = true
     if (this.rafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(this.rafId); this.rafId = 0 }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility)
+    for (const slot of this.slots.values()) this.releaseCanvasSlot(slot)
     this.callbacks = {}; this.slots.clear()
   }
 }

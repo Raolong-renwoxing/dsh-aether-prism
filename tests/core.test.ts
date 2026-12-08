@@ -11,6 +11,8 @@ import { loadPartitionsFile, loadPrefsFile, savePartitionsFile, savePrefsFile, v
 import { matchBrandVisual } from '@skins/brand-icons'
 import { buildDswThemeTokens, isResolvedPaletteDark, SURFACE_MATRIX } from '@skins/dsw-tokens'
 import { buildMasterStylesheet } from '@skins/stylesheet'
+import { findComposerAnchors, findVisibleElement, isElementVisible } from '@client/composer-anchor'
+import { detectGraphicsProfile, isSoftwareRenderer, resolveEffectivePerf } from '@client/perf-probe'
 import { formatFlatModelItems, parseChannelLabel } from '@client/features/model-picker'
 import { parseLiveHostContext } from '@client/features/optics-dock'
 
@@ -364,5 +366,260 @@ describe('Safety: Cordis strict inject guard & Model Picker', () => {
     expect(items[1].channelLabel).toBe('自动路由')
     expect(items[2].displayName).toBe('Smart-Split 智能分流')
     expect(parseChannelLabel(items[2].model)).toBe('自动路由')
+  })
+})
+
+describe('Client: Non-conversation Route Scoping & Visibility Detection', () => {
+  interface FakeElOpts {
+    connected?: boolean
+    hidden?: boolean
+    display?: string
+    visibility?: string
+    checkVisibility?: boolean
+    offsetParent?: object | null
+    rect?: { width: number; height: number }
+    parent?: HTMLElement | null
+  }
+
+  function makeFakeEl(opts: FakeElOpts = {}): HTMLElement {
+    const el = {
+      isConnected: opts.connected ?? true,
+      parentElement: opts.parent ?? null,
+      offsetParent: opts.offsetParent === undefined ? (opts.display === 'none' || opts.hidden ? null : {}) : opts.offsetParent,
+      closest: (sel: string) => (sel === '[hidden]' && opts.hidden ? el : null),
+      getBoundingClientRect: () => ({ width: opts.rect?.width ?? 320, height: opts.rect?.height ?? 48 }),
+      ...(opts.checkVisibility !== undefined ? { checkVisibility: () => opts.checkVisibility } : {}),
+      __style: { display: opts.display ?? 'flex', visibility: opts.visibility ?? 'visible' },
+    }
+    return el as unknown as HTMLElement
+  }
+
+  it('detects visible vs hidden elements accurately under keep-alive and route switches', () => {
+    const prevGCS = globalThis.getComputedStyle
+    ;(globalThis as unknown as { getComputedStyle: (el: unknown) => { display: string; visibility: string } }).getComputedStyle =
+      (el) => (el as { __style?: { display: string; visibility: string } })?.__style ?? { display: 'block', visibility: 'visible' }
+    try {
+      expect(isElementVisible(null)).toBe(false)
+      expect(isElementVisible(makeFakeEl({ connected: false }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ hidden: true }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ display: 'none' }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ visibility: 'hidden' }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ checkVisibility: false }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ offsetParent: null, rect: { width: 0, height: 0 } }))).toBe(false)
+      expect(isElementVisible(makeFakeEl({ offsetParent: null, rect: { width: 200, height: 40 } }))).toBe(true)
+      expect(isElementVisible(makeFakeEl())).toBe(true)
+    } finally {
+      ;(globalThis as unknown as { getComputedStyle: typeof prevGCS }).getComputedStyle = prevGCS
+    }
+  })
+
+  it('skips hidden keep-alive composers and returns null on plugin/automation pages without a visible composer', () => {
+    const prevDoc = globalThis.document
+    const prevGCS = globalThis.getComputedStyle
+    const body = makeFakeEl()
+    ;(globalThis as unknown as { getComputedStyle: (el: unknown) => { display: string; visibility: string } }).getComputedStyle =
+      (el) => (el as { __style?: { display: string; visibility: string } })?.__style ?? { display: 'block', visibility: 'visible' }
+
+    const buildComposerChain = (visible: boolean, modelReplaced = false) => {
+      const card = makeFakeEl({ parent: body, display: visible ? 'flex' : 'none', checkVisibility: visible, rect: visible ? { width: 720, height: 96 } : { width: 0, height: 0 } })
+      const toolbarRow = makeFakeEl({ parent: card, display: visible ? 'flex' : 'none', checkVisibility: visible })
+      const trailing = makeFakeEl({ parent: toolbarRow, display: visible ? 'flex' : 'none', checkVisibility: visible })
+      const std = makeFakeEl({ parent: trailing, display: visible ? 'flex' : 'none', checkVisibility: visible })
+      const model = makeFakeEl({ parent: std, display: modelReplaced ? 'none' : 'flex', checkVisibility: visible && !modelReplaced })
+      return { card, toolbarRow, trailing, std, model }
+    }
+
+    try {
+      // Case 1: Plugin / Automation page (no composer at all)
+      ;(globalThis as unknown as { document: unknown }).document = {
+        body,
+        querySelectorAll: () => [],
+      }
+      expect(findComposerAnchors()).toBeNull()
+      expect(findVisibleElement('[data-slot="conversation.header"]')).toBeNull()
+
+      // Case 2: Keep-alive hidden conversation while viewing Plugin / Automation page
+      const hiddenConv = buildComposerChain(false, true)
+      ;(globalThis as unknown as { document: unknown }).document = {
+        body,
+        querySelectorAll: (sel: string) => (sel.includes('conversation.input.model') ? [hiddenConv.model] : []),
+      }
+      expect(findComposerAnchors()).toBeNull()
+
+      // Case 3: Hidden keep-alive tab + active visible conversation whose native model slot is already replaced (display:none)
+      const activeConv = buildComposerChain(true, true)
+      ;(globalThis as unknown as { document: unknown }).document = {
+        body,
+        querySelectorAll: (sel: string) => (sel.includes('conversation.input.model') ? [hiddenConv.model, activeConv.model] : []),
+      }
+      const found = findComposerAnchors()
+      expect(found?.haloCard).toBe(activeConv.card)
+      expect(found?.standardControls).toBe(activeConv.std)
+      expect(found?.modelSlot).toBe(activeConv.model)
+    } finally {
+      ;(globalThis as unknown as { document: typeof prevDoc }).document = prevDoc
+      ;(globalThis as unknown as { getComputedStyle: typeof prevGCS }).getComputedStyle = prevGCS
+    }
+  })
+
+  it('never falls back to mounting dock, pixel pets, or horizon bar onto document.body on non-conversation views', () => {
+    const dockSrc = fs.readFileSync('packages/client/src/features/optics-dock.ts', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const petSrc = fs.readFileSync('packages/client/src/features/pixel-trio.ts', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    expect(dockSrc).not.toContain('document.body.appendChild(dockWrap)')
+    expect(dockSrc).not.toContain('document.body.appendChild(horizonBar)')
+    expect(dockSrc).not.toMatch(/document\.body\.append\([^)]*dockWrap/)
+    expect(petSrc).not.toContain('document.body.appendChild(stage)')
+  })
+})
+
+describe('Performance: No-GPU Detection, Low-Power Mode & Canvas RAM Release', () => {
+  it('sanitizes perfMode enum strictly and defaults to auto', () => {
+    expect(sanitizePrefs({}).perfMode).toBe('auto')
+    expect(sanitizePrefs({ perfMode: 'lite' }).perfMode).toBe('lite')
+    expect(sanitizePrefs({ perfMode: 'full' }).perfMode).toBe('full')
+    expect(sanitizePrefs({ perfMode: 'turbo' }).perfMode).toBe('auto')
+  })
+
+  it('detects SwiftShader, llvmpipe, Microsoft Basic Render Driver, missing WebGL, reduced-motion, and low-CPU', () => {
+    expect(isSoftwareRenderer('Google SwiftShader')).toBe(true)
+    expect(isSoftwareRenderer('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true)
+    expect(isSoftwareRenderer('ANGLE (Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)')).toBe(true)
+    expect(isSoftwareRenderer('NVIDIA GeForce RTX 4090')).toBe(false)
+
+    // Reduced motion triggers lite immediately
+    expect(detectGraphicsProfile({ reducedMotion: true })).toEqual({ lowPower: true, reason: 'reduced-motion', renderer: '' })
+
+    // No WebGL at all -> no-webgl lite
+    expect(detectGraphicsProfile({
+      reducedMotion: false,
+      createCanvas: () => ({ width: 0, height: 0, getContext: () => null }),
+    })).toEqual({ lowPower: true, reason: 'no-webgl', renderer: '' })
+
+    // failIfMajorPerformanceCaveat rejected, fallback WebGL reports SwiftShader -> software-gpu lite + context released
+    let lostCount = 0
+    const probeCanvas = {
+      width: 0,
+      height: 0,
+      getContext: (_id: string, attrs?: Record<string, unknown>) => {
+        if (attrs?.failIfMajorPerformanceCaveat) return null
+        return {
+          RENDERER: 0x1f01,
+          getParameter: (p: number) => (p === 0x9246 ? 'Google SwiftShader' : 'WebKit WebGL'),
+          getExtension: (name: string) => {
+            if (name === 'WEBGL_debug_renderer_info') return { UNMASKED_RENDERER_WEBGL: 0x9246 }
+            if (name === 'WEBGL_lose_context') return { loseContext: () => { lostCount++ } }
+            return null
+          },
+        }
+      },
+    }
+    const softProf = detectGraphicsProfile({ reducedMotion: false, hardwareConcurrency: 8, createCanvas: () => probeCanvas })
+    expect(softProf).toEqual({ lowPower: true, reason: 'software-gpu', renderer: 'Google SwiftShader' })
+    expect(lostCount).toBe(1)
+    expect(probeCanvas.width).toBe(0)
+    expect(probeCanvas.height).toBe(0)
+
+    // Real GPU with 8 cores -> full hardware-gpu
+    const hwProf = detectGraphicsProfile({
+      reducedMotion: false,
+      hardwareConcurrency: 8,
+      createCanvas: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          RENDERER: 0x1f01,
+          getParameter: () => 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)',
+          getExtension: (name: string) => (name === 'WEBGL_lose_context' ? { loseContext: () => {} } : null),
+        }),
+      }),
+    })
+    expect(hwProf.lowPower).toBe(false)
+    expect(hwProf.reason).toBe('hardware-gpu')
+    expect(resolveEffectivePerf('auto', hwProf)).toBe('full')
+    expect(resolveEffectivePerf('lite', hwProf)).toBe('lite')
+    expect(resolveEffectivePerf('auto', softProf)).toBe('lite')
+    expect(resolveEffectivePerf('full', softProf)).toBe('full')
+
+    // Low-CPU environment (<= 2 cores) falls back to lite in auto mode
+    const lowCpuProf = detectGraphicsProfile({
+      reducedMotion: false,
+      hardwareConcurrency: 2,
+      createCanvas: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          RENDERER: 0x1f01,
+          getParameter: () => 'Intel Iris Xe',
+          getExtension: () => null,
+        }),
+      }),
+    })
+    expect(lowCpuProf.lowPower).toBe(true)
+    expect(lowCpuProf.reason).toBe('low-cpu')
+  })
+
+  it('releases hidden canvas backing buffers to 0x0 and caps DPR to 1 in FluidOpticsEngine lowPower mode', () => {
+    const prevWin = globalThis.window
+    ;(globalThis as unknown as { window: { devicePixelRatio: number } }).window = { devicePixelRatio: 2 }
+    const mkFakeCanvas = () => {
+      const ctx = {
+        setTransform: () => {},
+        clearRect: () => {},
+        fillRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }
+      const canvas = { width: 0, height: 0, style: { display: '' }, getContext: () => ctx }
+      const el = { clientWidth: 120, clientHeight: 30 }
+      return { el: el as unknown as HTMLElement, canvas: canvas as unknown as HTMLCanvasElement }
+    }
+    try {
+      const eng = new FluidOpticsEngine()
+      const jar = mkFakeCanvas()
+      const conduit = mkFakeCanvas()
+      eng.registerCanvas('miniJar', jar.el, jar.canvas, true)
+      eng.registerCanvas('conduit', conduit.el, conduit.canvas, false)
+
+      // Full mode: DPR=2 -> 240x60; hidden conduit stays 0x0!
+      expect(jar.canvas.width).toBe(240)
+      expect(jar.canvas.height).toBe(60)
+      expect(conduit.canvas.width).toBe(0)
+      expect(conduit.canvas.height).toBe(0)
+
+      // Switch to lowPower: DPR capped to 1 -> 120x30 (4x less pixel memory)
+      eng.lowPower = true
+      expect(jar.canvas.width).toBe(120)
+      expect(jar.canvas.height).toBe(30)
+
+      // launchPhotons is a no-op in lowPower mode (never allocates fullscreen conduit canvas)
+      eng.launchPhotons({ left: 10, top: 10, width: 50, height: 20 } as DOMRect, null, null)
+      expect(conduit.canvas.width).toBe(0)
+
+      // Hiding a slot releases its backing bitmap to 0x0 immediately
+      eng.setSlotVisible('miniJar', false)
+      expect(jar.canvas.width).toBe(0)
+      expect(jar.canvas.height).toBe(0)
+
+      eng.dispose()
+    } finally {
+      ;(globalThis as unknown as { window: typeof prevWin }).window = prevWin
+    }
+  })
+
+  it('emits lite-mode CSS rules disabling heavy GPU effects while keeping ultra-light SVG marquee halo', () => {
+    const css = buildMasterStylesheet()
+    expect(css).toContain('data-ap-perf="lite"')
+    expect(css).toContain('backdrop-filter:none!important')
+    expect(css).toContain('.ap-halo-frame')
+    expect(css).toContain('.ap-halo-lite-svg')
+    expect(css).toContain('steps(96,end)')
+    expect(css).toContain('data-ap-paused="1"')
+    expect(css).toContain('animation-play-state:paused!important')
+    expect(css).toContain('animation:none!important')
   })
 })
