@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="55%" stop-color="#171230"/>
+      <stop offset="100%" stop-color="#091826"/>
+    </linearGradient>
+    <linearGradient id="prism" x1="30" y1="22" x2="98" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect x="3" y="3" width="122" height="122" rx="25" stroke="url(#prism)" stroke-opacity="0.55" stroke-width="3"/>
+  <polygon points="64,18 106,52 64,110 22,52" fill="url(#prism)" fill-opacity="0.24" stroke="url(#prism)" stroke-width="4" stroke-linejoin="round"/>
+  <line x1="64" y1="18" x2="64" y2="110" stroke="#e0f2fe" stroke-opacity="0.85" stroke-width="2.5"/>
+  <polyline points="22,52 64,62 106,52" stroke="#e0f2fe" stroke-opacity="0.7" stroke-width="2.5" fill="none"/>
+  <circle cx="64" cy="62" r="5" fill="#ffffff"/>
+</svg>

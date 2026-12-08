@@ -1,0 +1,99 @@
+{
+  "name": "dsh-aether-prism",
+  "version": "0.1.1",
+  "description": "Native visual & interactive UI plugin for DeepSeek Harness Desktop — Meta-Skin themes (Prism / Studio / Terminal), liquid reasoning effort jar, live ionized context tube, instant model picker, composer halo, workbench helpers, local wallpapers & interactive pixel pets.",
+  "author": "Raolong-renwoxing",
+  "homepage": "https://github.com/Raolong-renwoxing/dsh-aether-prism",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Raolong-renwoxing/dsh-aether-prism.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Raolong-renwoxing/dsh-aether-prism/issues"
+  },
+  "type": "module",
+  "main": "lib/host/index.js",
+  "icon": "assets/icon.svg",
+  "exports": {
+    ".": "./lib/host/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./skin.json": "./skin.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**/*.js",
+    "assets/icon.svg",
+    "cordis.patch.yml",
+    "skin.json",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.2-rc.3"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible"
+      }
+    },
+    "client": {
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ],
+      "platform": "web"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "web-ui",
+    "desktop-theme",
+    "meta-skin",
+    "prism",
+    "fluid-optics",
+    "pixel-pet"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "link:desktop": "node scripts/link-desktop.mjs",
+    "unlink:desktop": "node scripts/link-desktop.mjs --unlink",
+    "preview": "node scripts/preview-server.mjs",
+    "pack:release": "node scripts/build.mjs && npm pack"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0",
+    "@deepseek-ai/schemastery": ">=3.18.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  },
+  "license": "MIT"
+}

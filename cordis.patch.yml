@@ -1,0 +1,4 @@
+# DSH Aether Prism bundle patch: inserts its Host + Client entry into the DSH profile roster.
+- insert:
+    - id: ui-aether-prism
+      name: 'dsh-aether-prism'
